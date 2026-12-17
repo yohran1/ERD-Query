@@ -1,0 +1,13 @@
+Coloque aqui o dump do banco externo (arquivo .sql do Postgres).
+
+Exemplo: C:\oregon\consulta-externa\dump\saj_2026.sql
+
+Depois, em C:\oregon\consulta-externa\.env, ajuste:
+  DUMP_ARQUIVO=saj_2026.sql
+
+A restauração acontece sozinha na primeira vez que rodar:
+  docker compose up -d banco-saj
+
+Para reimportar outro dump (apaga o banco importado):
+  docker compose down -v
+  docker compose up -d banco-saj

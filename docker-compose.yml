@@ -1,0 +1,19 @@
+name: consulta-externa
+
+services:
+  banco-saj:
+    image: postgres:17
+    container_name: ${CONTAINER:-consulta-externa-banco-saj}
+    env_file: .env
+    ports:
+      - "${BANCO_PORTA:-5436}:5432"
+    volumes:
+      - banco_saj_dados:/var/lib/postgresql/data
+      - ./dump:/dump:ro
+      - ./logs:/logs
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    restart: "no"
+    shm_size: 512mb
+
+volumes:
+  banco_saj_dados:

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ERD</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231a2332'/%3E%3Crect x='5' y='6' width='9' height='8' rx='2' fill='%233d8bfd'/%3E%3Crect x='18' y='18' width='9' height='8' rx='2' fill='%236bcb77'/%3E%3Cpath d='M14 10h6v8' fill='none' stroke='%23e7ecf3' stroke-width='2'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.css" />
+  <link rel="stylesheet" href="/style.css?v=5" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+  <script src="https://unpkg.com/cytoscape@3.30.4/dist/cytoscape.min.js"></script>
+  <script src="https://unpkg.com/dagre@0.8.5/dist/dagre.min.js"></script>
+  <script src="https://unpkg.com/cytoscape-dagre@2.5.0/cytoscape-dagre.js"></script>
+  <script src="https://unpkg.com/cytoscape-node-html-label@1.2.2/dist/cytoscape-node-html-label.js"></script>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <h1 id="titulo">ERD</h1>
+      <div class="tabs">
+        <button type="button" class="tab active" data-tab="diagrama">Diagrama</button>
+        <button type="button" class="tab" data-tab="sql">Consulta SQL</button>
+      </div>
+      <div id="meta">Carregando…</div>
+      <div class="actions">
+        <input id="table-search" type="search" placeholder="Ir para tabela…" />
+        <button type="button" id="btn-refresh" class="secondary" title="Relê o catálogo do banco">Atualizar</button>
+        <button type="button" id="btn-fit" class="secondary">Enquadrar</button>
+        <button type="button" id="btn-load">Montar diagrama</button>
+      </div>
+    </header>
+
+    <aside>
+      <h2>Esquemas</h2>
+      <p id="hint">Marque um ou poucos esquemas e clique em <strong>Montar diagrama</strong>. Evite marcar todos de uma vez.</p>
+      <input id="search" type="search" placeholder="Filtrar esquemas…" />
+      <div id="schema-list"></div>
+      <div style="display:flex; gap:8px; margin-bottom:8px;">
+        <button type="button" id="btn-all" class="secondary" style="flex:1">Todos</button>
+        <button type="button" id="btn-none" class="secondary" style="flex:1">Nenhum</button>
+      </div>
+      <div class="legend">
+        <div><span class="pk">PK</span> chave primária</div>
+        <div><span class="fk">FK</span> chave estrangeira → tabela.coluna</div>
+        <div>Linha: crow’s foot (muitos) → um</div>
+      </div>
+    </aside>
+
+    <div id="canvas-wrap">
+      <div id="panel-diagrama" class="panel active">
+        <div id="cy"></div>
+        <div id="loading">Lendo catálogo do Postgres…</div>
+        <div id="empty" class="visible">Selecione esquemas à esquerda e monte o diagrama.</div>
+        <div id="error"></div>
+      </div>
+
+      <div id="panel-sql" class="panel">
+        <div id="banner-escrita"></div>
+        <div class="sql-editor">
+          <textarea id="sql-text" spellcheck="false"></textarea>
+          <div class="sql-actions">
+            <button type="button" id="btn-run">Executar (Ctrl+Enter)</button>
+            <button type="button" id="btn-xlsx" class="secondary" disabled>Exportar Excel (.xlsx)</button>
+            <button type="button" id="btn-csv" class="secondary" disabled>Copiar CSV</button>
+            <span id="sql-status"></span>
+            <span class="sql-hint-help">Digite <code>esquema.</code> ou <code>apelido.</code> para sugestões · Ctrl+Espaço abre a lista · com texto selecionado, executa só a seleção</span>
+          </div>
+        </div>
+        <div id="sql-result">
+          <p class="muted">Escreva uma consulta e clique em Executar, ou use <strong>Ver dados</strong> no detalhe de uma tabela.</p>
+        </div>
+      </div>
+    </div>
+
+    <section id="detail">
+      <div class="detail-header">
+        <h2>Detalhe</h2>
+        <button type="button" id="btn-close-detail" class="icon-btn" title="Minimizar painel Detalhe">›</button>
+      </div>
+      <div id="detail-body">
+        <p style="color:var(--muted); font-size:13px;">Clique em uma tabela no diagrama para ver colunas, PK e FK.</p>
+      </div>
+    </section>
+
+    <button type="button" id="btn-open-detail" title="Abrir painel Detalhe">‹ Detalhe</button>
+  </div>
+  <script src="/app.js?v=5"></script>
+</body>
+</html>
