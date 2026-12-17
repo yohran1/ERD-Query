@@ -1,6 +1,6 @@
 """Execução de SQL da consulta externa (aba Consulta SQL).
 
-Usa psycopg2 (Python do .venv do backend) porque o cursor.description traz, para
+Usa psycopg2 (instalado no .venv do projeto, via requirements.txt) porque o cursor.description traz, para
 cada coluna do resultado, a tabela/coluna de origem (table_oid/table_column) — é o
 que permite mostrar tipo, PK e FK no cabeçalho, como o DBeaver.
 

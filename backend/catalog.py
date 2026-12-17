@@ -1,6 +1,6 @@
 """Catálogo PostgreSQL somente-leitura do banco da consulta externa.
 
-Lê o .env do próprio projeto e consulta via docker exec no container do banco-saj
+Lê o .env do próprio projeto e consulta via docker exec no container do banco (consulta-banco)
 com default_transaction_read_only=on. Não retorna dados de linhas.
 """
 from __future__ import annotations
@@ -104,7 +104,7 @@ def _psql(database: str, sql: str, timeout_ms: int | None = None) -> str:
         err = (res.stderr or res.stdout or "erro psql").strip()
         if "No such container" in err or "is not running" in err:
             err = (f"Container {env['CONTAINER']} não está rodando. "
-                   "Rode: docker compose up -d banco-saj")
+                   "Rode: docker compose up -d consulta-banco")
         raise RuntimeError(err)
     return res.stdout.strip()
 

@@ -7,12 +7,12 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / ".env"
 
 PADROES = {
-    "POSTGRES_DB": "saj",
+    "POSTGRES_DB": "banco",
     "POSTGRES_USER": "postgres",
     "BANCO_CONSULTA": "",
     "BANCO_PORTA": "5436",
     "WEB_PORTA": "5056",
-    "CONTAINER": "consulta-externa-banco-saj",
+    "CONTAINER": "consulta-banco",
     "LIMITE_LINHAS": "500",
     "TIMEOUT_CONSULTA_MS": "30000",
     "PERMITIR_ESCRITA": "false",

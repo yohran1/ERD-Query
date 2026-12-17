@@ -1,7 +1,7 @@
-# Consulta externa (SAJ) - desliga a pagina (porta 5056) e o banco-saj (dados ficam guardados)
-# Uso:
-#   cd C:\oregon\consulta-externa
-#   powershell -ExecutionPolicy Bypass -File .\stop-consulta.ps1
+# Consulta externa - desliga a pagina (porta 5056) e o banco consulta-banco (dados ficam guardados)
+# Uso (na pasta do projeto):
+#   .\stop-consulta.ps1
+#   ou: powershell -ExecutionPolicy Bypass -File .\stop-consulta.ps1
 
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $port = "5056"
@@ -20,6 +20,6 @@ if ($conns) {
 }
 
 Push-Location $dir
-docker compose stop banco-saj
+docker compose stop consulta-banco
 Pop-Location
-Write-Host "Banco banco-saj parado. Para ligar de novo: docker compose up -d banco-saj" -ForegroundColor Green
+Write-Host "Banco consulta-banco parado. Para ligar de novo: docker compose up -d consulta-banco" -ForegroundColor Green

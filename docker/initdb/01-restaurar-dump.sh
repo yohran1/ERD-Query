@@ -1,6 +1,6 @@
 #!/bin/bash
 # Roda só na primeira subida do container (volume vazio).
-# Para reimportar: docker compose down -v && docker compose up -d banco-saj
+# Para reimportar: docker compose down -v && docker compose up -d consulta-banco
 set -u
 
 ARQUIVO="/dump/${DUMP_ARQUIVO:-}"
@@ -11,7 +11,7 @@ if [ -z "${DUMP_ARQUIVO:-}" ] || [ ! -f "$ARQUIVO" ]; then
   echo " AVISO: dump nao encontrado em $ARQUIVO"
   echo " Confira DUMP_ARQUIVO no .env e o arquivo na pasta dump/."
   echo " O banco '$POSTGRES_DB' subiu VAZIO. Para importar depois:"
-  echo "   docker compose down -v ; docker compose up -d banco-saj"
+  echo "   docker compose down -v ; docker compose up -d consulta-banco"
   echo "=================================================================="
   exit 0
 fi

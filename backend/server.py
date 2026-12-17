@@ -14,7 +14,7 @@ from config import load_env
 from consulta import ErroSql, _permite_escrita, executar_sql, get_autocomplete, preview_tabela
 from export_xlsx import gerar_xlsx
 
-TITULO = "Consulta externa (SAJ)"
+TITULO = "Consulta externa"
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
@@ -130,8 +130,7 @@ class ConsultaHandler(SimpleHTTPRequestHandler):
         except (ValueError, ErroSql, RuntimeError) as exc:
             self._send_error_json(400, str(exc))
         except ImportError:
-            self._send_error_json(500, "psycopg2 não encontrado. Suba com o Python do .venv do backend "
-                                       "(start-consulta.ps1 já faz isso).")
+            self._send_error_json(500, "psycopg2 não encontrado. Rode no .venv do projeto: pip install -r requirements.txt.")
         except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
             self._send_error_json(500, str(exc))
@@ -145,7 +144,7 @@ def main() -> None:
     server = ThreadingHTTPServer((HOST, port), ConsultaHandler)
     banner = (
         "=" * 50
-        + "\n Consulta externa (SAJ)"
+        + "\n Consulta externa"
         + f"\n http://{HOST}:{port}"
         + f"\n Banco: {env['BANCO_CONSULTA']} no container {env['CONTAINER']} (porta {env['BANCO_PORTA']})"
         + "\n Ctrl+C para encerrar"

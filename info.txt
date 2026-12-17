@@ -1,0 +1,24 @@
+Onde colocar o dump e o que apontar
+Copie o .sql para C:\oregon\consulta-externa\dump\, por exemplo dump\meu_banco.sql.
+Em C:\oregon\consulta-externa\.env, troque a linha DUMP_ARQUIVO=COLOQUE_AQUI_O_NOME.sql por DUMP_ARQUIVO=meu_banco.sql. Só o nome, sem a pasta.
+Não precisa mexer em mais nada. Se o próprio dump criar um banco com outro nome, ele aparece no fim do log de restauração; nesse caso, ajuste BANCO_CONSULTA no mesmo .env.
+
+Ligar
+cd C:\oregon\consulta-externa
+docker compose up -d consulta-banco
+docker compose logs -f consulta-banco
+Na primeira vez o dump é restaurado sozinho. Espere a linha RESTAURACAO CONCLUIDA e saia do log com Ctrl+C; o banco continua ligado. O log completo fica em logs\restauracao.log. Linhas de erro do tipo role ... does not exist são normais e não impedem a importação das tabelas.
+
+Depois, suba a página. Front e back sobem juntos nesse comando:
+
+powershell -ExecutionPolicy Bypass -File .\start-consulta.ps1
+O navegador abre em http://127.0.0.1:5056. No cmd, use start-consulta.bat.
+
+Desligar ao final
+Só a página: Ctrl+C no terminal dela.
+Página e banco: powershell -ExecutionPolicy Bypass -File .\stop-consulta.ps1. Os dados ficam guardados e a próxima subida é imediata, sem restaurar de novo.
+Apagar o banco importado para usar outro dump: docker compose down -v, troque o DUMP_ARQUIVO e rode up -d consulta-banco de novo.
+O que tem na página
+Diagrama: o mesmo ERD de antes (tabelas, PK, FK).
+Ver dados: botão no detalhe de cada tabela, que mostra as primeiras 100 linhas.
+Consulta SQL: aceita só SELECT, com Ctrl+Enter para executar e botão "Copiar CSV". Cada consulta para em 500 linhas e 30 segundos; dá para mudar isso no .env.
