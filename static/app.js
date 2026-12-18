@@ -206,6 +206,7 @@
       ],
       minZoom: 0.05,
       maxZoom: 2.5,
+      pixelRatio: 1,
     });
 
     if (typeof cy.nodeHtmlLabel === "function") {
@@ -757,6 +758,10 @@
     }).run();
 
     graph.fit(undefined, 40);
+    requestAnimationFrame(() => {
+      graph.resize();
+      graph.forceRender();
+    });
   }
 
   async function loadMetaAndSchemas(refresh) {
