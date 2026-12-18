@@ -25,8 +25,8 @@ Constantes e estado: `elementos` (referências do DOM), `grafo` (Cytoscape), `ul
 | Diagrama | `montarDiagrama`, `montarGrafo`, `garantirGrafo`, `htmlCartao`, `alturaNo`, `rotuloCardinalidade` | `/api/schema` |
 | Detalhe | `mostrarDetalhe`, `definirDetalheRecolhido`, `visualizarTabela` (Ver dados) | `/api/preview` |
 | Busca (lupa) | `atualizarSugestoesTabela`, `abrirTabelaPesquisada`, `obterDetalheTabela` (esquemas → `esquema.` → tabelas; mantém aba Consulta SQL) | `/api/autocomplete`, `/api/schema` |
-| Autocomplete | `carregarAutocomplete`, `sugestaoSql`, `tabelasNaConsulta`, `acharTabela`, `itemSugestao` | `/api/autocomplete` |
-| Consulta SQL | `executarConsulta`, `renderizarResultado`, `renderizarErro`, `celulaCabecalho`, `formatarCelula` | `/api/query` |
+| Autocomplete | `carregarAutocomplete`, `sugestaoSql`, `tabelasNaConsulta`, `acharTabela`, `itemSugestao`; funções: `indexarFuncoes`, `funcoesComoItens`, `itemFuncao`, `FUNCOES_COMUNS` (descrição em português, aparecem primeiro) | `/api/autocomplete` (`data` e `funcoes`) |
+| Consulta SQL | `executarConsulta`, `consultaNoCursor`/`separarConsultas` (Ctrl+Enter roda só a consulta do cursor), `destacarTrecho`, `renderizarResultado`, `renderizarErro`, `celulaCabecalho`, `formatarCelula` | `/api/query` |
 | Colunas | `ativarRedimensionamento`, `larguraNatural` (arrastar a alça `.redimensionador`; duplo clique ajusta) | — |
 | Exportar | `paraCsv` (Copiar CSV), botão Excel | `/api/export-xlsx` |
 | Utilitários | `chamarApi`, `escaparHtml`, `definirSobreposicao`, `mostrarAba` | — |

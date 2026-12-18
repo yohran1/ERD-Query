@@ -17,7 +17,7 @@ o diretório atual precisa ser `backend/`.
 | GET | `/api/meta[?refresh=1]` | `catalog.obter_meta` + `consulta._permite_escrita` | `{ok, meta}` |
 | GET | `/api/schemas[?refresh=1]` | `catalog.listar_esquemas` | `{ok, schemas}` |
 | GET | `/api/schema?schemas=a,b` | `catalog.obter_esquema` | `{ok, data}` (nós e arestas do diagrama) |
-| GET | `/api/autocomplete` | `consulta.obter_autocomplete` | `{ok, data}` |
+| GET | `/api/autocomplete` | `consulta.obter_autocomplete` + `catalog.listar_funcoes` | `{ok, data, funcoes}` (`funcoes`: `[[esquema, nome, argumentos, retorno, tipo]]`; vazio se falhar) |
 | GET | `/api/preview?tabela=esq.tab&limite=100` | `consulta.pre_visualizar_tabela` | `{ok, data}` |
 | POST | `/api/query` corpo `{sql}` | `consulta.executar_sql` | `{ok, data}` (`columns`, `rows`, `truncated`...) |
 | POST | `/api/export-xlsx` corpo `{columns, rows}` | `export_xlsx.gerar_xlsx` | arquivo `.xlsx` |
@@ -34,7 +34,8 @@ o diretório atual precisa ser `backend/`.
   **Não lê linhas de dados**, só `pg_namespace`, `pg_class`, `pg_attribute`, `pg_constraint`.
 - Cache em memória de `VALIDADE_CACHE_SEG` (60 s); `invalidar_cache()` é chamado com `?refresh=1`.
 - Funções: `carregar_config_banco`, `_psql`, `_consultar_json`, `_ler_catalogo_bruto`, `obter_meta`,
-  `listar_esquemas`, `_montar_resposta_esquema` (monta nós, PK/FK e cardinalidade), `obter_esquema`.
+  `listar_esquemas`, `_montar_resposta_esquema` (monta nós, PK/FK e cardinalidade), `obter_esquema`,
+  `listar_funcoes` (`SQL_FUNCOES` no `pg_proc`: só funções chamáveis em SELECT, cache próprio de 60 s).
 - Erro "No such container" vira mensagem amigável pedindo `docker compose up -d consulta-banco`.
 
 ### `consulta.py` (aba Consulta SQL e Ver dados)

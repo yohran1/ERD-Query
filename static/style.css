@@ -432,6 +432,20 @@ li.CodeMirror-hint-active { background: var(--accent); color: #fff; }
 li.CodeMirror-hint-active .hint-type,
 li.CodeMirror-hint-active .hint-kind { color: #e0e7ff; }
 
+.CodeMirror-hints { max-width: 720px; }
+.CodeMirror-hint.hint-fn .hint-kind { color: #c4b5fd; }
+.CodeMirror-hint .hint-funcao {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+li.CodeMirror-hint-active .hint-funcao { color: #e0e7ff; }
+
+.sql-trecho-executado { background: rgba(61, 139, 253, 0.28); }
+
 .sql-actions {
   display: flex;
   gap: 8px;
