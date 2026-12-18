@@ -9,99 +9,99 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from catalog import get_meta, get_schema, invalidate_cache, list_schemas
-from config import load_env
-from consulta import ErroSql, _permite_escrita, executar_sql, get_autocomplete, preview_tabela
+from catalog import obter_meta, obter_esquema, invalidar_cache, listar_esquemas
+from config import carregar_env
+from consulta import ErroSql, _permite_escrita, executar_sql, obter_autocomplete, pre_visualizar_tabela
 from export_xlsx import gerar_xlsx
 
 TITULO = "Consulta externa"
 
-ROOT = Path(__file__).resolve().parents[1]
-STATIC = ROOT / "static"
-HOST = "127.0.0.1"
-MAX_BODY = 1_000_000
-MAX_EXPORT_BODY = 15_000_000
+RAIZ = Path(__file__).resolve().parents[1]
+ESTATICOS = RAIZ / "static"
+ENDERECO = "127.0.0.1"
+TAMANHO_MAX_CORPO = 1_000_000
+TAMANHO_MAX_EXPORTACAO = 15_000_000
 
 
-class ConsultaHandler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=str(STATIC), **kwargs)
+class ManipuladorConsulta(SimpleHTTPRequestHandler):
+    def __init__(self, *argumentos, **parametros):
+        super().__init__(*argumentos, directory=str(ESTATICOS), **parametros)
 
-    def log_message(self, fmt: str, *args) -> None:
-        print(f"[consulta] {self.address_string()} {fmt % args}")
+    def log_message(self, formato: str, *argumentos) -> None:
+        print(f"[consulta] {self.address_string()} {formato % argumentos}")
 
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.send_header("Pragma", "no-cache")
         super().end_headers()
 
-    def _send_json(self, payload, status: int = 200) -> None:
-        body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
-        self.send_response(status)
+    def _enviar_json(self, dados_json, codigo_status: int = 200) -> None:
+        corpo_resposta = json.dumps(dados_json, ensure_ascii=False, default=str).encode("utf-8")
+        self.send_response(codigo_status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(corpo_resposta)))
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(corpo_resposta)
 
-    def _send_error_json(self, status: int, message: str) -> None:
-        self._send_json({"ok": False, "error": message}, status=status)
+    def _enviar_erro_json(self, codigo_status: int, mensagem: str) -> None:
+        self._enviar_json({"ok": False, "error": mensagem}, codigo_status=codigo_status)
 
     def do_GET(self) -> None:  # noqa: N802
-        parsed = urlparse(self.path)
-        path = parsed.path
-        qs = parse_qs(parsed.query)
-        force = qs.get("refresh", ["0"])[0] in ("1", "true", "yes")
+        analisada = urlparse(self.path)
+        caminho = analisada.path
+        parametros_url = parse_qs(analisada.query)
+        forcar = parametros_url.get("refresh", ["0"])[0] in ("1", "true", "yes")
 
         try:
-            if path == "/api/meta":
-                if force:
-                    invalidate_cache()
-                meta = get_meta(force=force)
+            if caminho == "/api/meta":
+                if forcar:
+                    invalidar_cache()
+                meta = obter_meta(forcar=forcar)
                 meta.update({"titulo": TITULO, "permite_escrita": _permite_escrita()})
-                self._send_json({"ok": True, "meta": meta})
+                self._enviar_json({"ok": True, "meta": meta})
                 return
-            if path == "/api/autocomplete":
-                self._send_json({"ok": True, "data": get_autocomplete(force=force)})
+            if caminho == "/api/autocomplete":
+                self._enviar_json({"ok": True, "data": obter_autocomplete(forcar=forcar)})
                 return
-            if path == "/api/schemas":
-                if force:
-                    invalidate_cache()
-                self._send_json({"ok": True, "schemas": list_schemas(force=force)})
+            if caminho == "/api/schemas":
+                if forcar:
+                    invalidar_cache()
+                self._enviar_json({"ok": True, "schemas": listar_esquemas(forcar=forcar)})
                 return
-            if path == "/api/schema":
-                if force:
-                    invalidate_cache()
-                schemas_raw = qs.get("schemas", [""])[0]
-                schemas = [s.strip() for s in schemas_raw.split(",") if s.strip()] or None
-                self._send_json({"ok": True, "data": get_schema(schemas=schemas, force=force)})
+            if caminho == "/api/schema":
+                if forcar:
+                    invalidar_cache()
+                esquemas_txt = parametros_url.get("schemas", [""])[0]
+                esquemas = [s.strip() for s in esquemas_txt.split(",") if s.strip()] or None
+                self._enviar_json({"ok": True, "data": obter_esquema(esquemas=esquemas, forcar=forcar)})
                 return
-            if path == "/api/preview":
-                tabela = qs.get("tabela", [""])[0]
-                limite = qs.get("limite", ["100"])[0]
-                self._send_json({"ok": True, "data": preview_tabela(tabela, int(limite or 100))})
+            if caminho == "/api/preview":
+                tabela = parametros_url.get("tabela", [""])[0]
+                limite = parametros_url.get("limite", ["100"])[0]
+                self._enviar_json({"ok": True, "data": pre_visualizar_tabela(tabela, int(limite or 100))})
                 return
-            if path in ("/", "/index.html"):
+            if caminho in ("/", "/index.html"):
                 self.path = "/index.html"
                 return super().do_GET()
-            if path.endswith(".map") and not os.path.isfile(self.translate_path(path)):
+            if caminho.endswith(".map") and not os.path.isfile(self.translate_path(caminho)):
                 # Extensões do navegador (ex.: React DevTools) pedem source maps que não existem aqui.
                 self.send_response(204)
                 self.end_headers()
                 return
             return super().do_GET()
-        except (ValueError, FileNotFoundError, ErroSql) as exc:
-            self._send_error_json(400, str(exc))
-        except Exception as exc:  # noqa: BLE001 — erro local, devolver JSON legível
+        except (ValueError, FileNotFoundError, ErroSql) as excecao:
+            self._enviar_erro_json(400, str(excecao))
+        except Exception as excecao:  # noqa: BLE001 — erro local, devolver JSON legível
             traceback.print_exc()
-            self._send_error_json(500, str(exc))
+            self._enviar_erro_json(500, str(excecao))
 
     def do_POST(self) -> None:  # noqa: N802
-        path = urlparse(self.path).path
+        caminho = urlparse(self.path).path
         try:
-            if path == "/api/export-xlsx":
+            if caminho == "/api/export-xlsx":
                 tamanho = int(self.headers.get("Content-Length") or 0)
-                if tamanho > MAX_EXPORT_BODY:
-                    self._send_error_json(413, "Resultado grande demais para exportar.")
+                if tamanho > TAMANHO_MAX_EXPORTACAO:
+                    self._enviar_erro_json(413, "Resultado grande demais para exportar.")
                     return
                 corpo = json.loads(self.rfile.read(tamanho).decode("utf-8") or "{}")
                 dados = gerar_xlsx(corpo.get("columns") or [], corpo.get("rows") or [])
@@ -116,42 +116,42 @@ class ConsultaHandler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(dados)
                 return
-            if path != "/api/query":
-                self._send_error_json(404, "Rota não encontrada")
+            if caminho != "/api/query":
+                self._enviar_erro_json(404, "Rota não encontrada")
                 return
             tamanho = int(self.headers.get("Content-Length") or 0)
-            if tamanho > MAX_BODY:
-                self._send_error_json(413, "Consulta grande demais")
+            if tamanho > TAMANHO_MAX_CORPO:
+                self._enviar_erro_json(413, "Consulta grande demais")
                 return
             corpo = json.loads(self.rfile.read(tamanho).decode("utf-8") or "{}")
-            self._send_json({"ok": True, "data": executar_sql(corpo.get("sql", ""))})
+            self._enviar_json({"ok": True, "data": executar_sql(corpo.get("sql", ""))})
         except json.JSONDecodeError:
-            self._send_error_json(400, "Corpo da requisição inválido (JSON malformado).")
-        except (ValueError, ErroSql, RuntimeError) as exc:
-            self._send_error_json(400, str(exc))
+            self._enviar_erro_json(400, "Corpo da requisição inválido (JSON malformado).")
+        except (ValueError, ErroSql, RuntimeError) as excecao:
+            self._enviar_erro_json(400, str(excecao))
         except ImportError:
-            self._send_error_json(500, "psycopg2 não encontrado. Rode no .venv do projeto: pip install -r requirements.txt.")
-        except Exception as exc:  # noqa: BLE001
+            self._enviar_erro_json(500, "psycopg2 não encontrado. Rode no .venv do projeto: pip install -r requirements.txt.")
+        except Exception as excecao:  # noqa: BLE001
             traceback.print_exc()
-            self._send_error_json(500, str(exc))
+            self._enviar_erro_json(500, str(excecao))
 
 
-def main() -> None:
-    if not STATIC.is_dir():
-        raise SystemExit(f"Pasta static ausente: {STATIC}")
-    env = load_env()
-    port = int(env["WEB_PORTA"])
-    server = ThreadingHTTPServer((HOST, port), ConsultaHandler)
-    banner = (
+def principal() -> None:
+    if not ESTATICOS.is_dir():
+        raise SystemExit(f"Pasta static ausente: {ESTATICOS}")
+    env = carregar_env()
+    porta = int(env["WEB_PORTA"])
+    server = ThreadingHTTPServer((ENDERECO, porta), ManipuladorConsulta)
+    faixa = (
         "=" * 50
         + "\n Consulta externa"
-        + f"\n http://{HOST}:{port}"
+        + f"\n http://{ENDERECO}:{porta}"
         + f"\n Banco: {env['BANCO_CONSULTA']} no container {env['CONTAINER']} (porta {env['BANCO_PORTA']})"
         + "\n Ctrl+C para encerrar"
         + "\n"
         + "=" * 50
     )
-    print(banner, flush=True)
+    print(faixa, flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -161,4 +161,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    principal()

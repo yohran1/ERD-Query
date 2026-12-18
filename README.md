@@ -7,6 +7,7 @@ container Docker e a página é servida por um servidor Python local em `http://
 - **Diagrama**: tabelas, chaves primárias (PK) e estrangeiras (FK) em notação crow's foot.
 - **Consulta SQL**: editor com autocomplete (`esquema.` lista tabelas; `FROM esquema.tabela t WHERE t.` lista colunas),
   grade de resultado com cabeçalho estilo DBeaver (tipo, `NOT NULL`, PK/FK), exportação para Excel (.xlsx) e cópia em CSV.
+  A largura das colunas muda arrastando a borda do cabeçalho; duplo clique na borda ajusta ao conteúdo.
   Somente leitura por padrão: `SELECT`, `WITH` e `EXPLAIN` funcionam; `UPDATE`, `DELETE`, `INSERT` e DDL são recusados pelo Postgres.
 - **Detalhe**: clique em uma tabela para ver colunas, PK e FK, e o botão **Ver dados** (primeiras 100 linhas).
 
@@ -187,4 +188,6 @@ logs/               log da restauração
 docker-compose.yml  serviço do banco
 requirements.txt    dependências Python
 .env.example        modelo de configuração
+AGENTS.md           regras para IA/assistentes antes de alterar o código
+CONTEXTO.md         contexto de cada pasta (existe um em cada subpasta)
 ```

@@ -15,150 +15,150 @@
     cytoscape.use(cytoscapeDagre);
   }
 
-  const el = {
+  const elementos = {
     meta: document.getElementById("meta"),
-    schemaList: document.getElementById("schema-list"),
-    search: document.getElementById("search"),
-    tableSearch: document.getElementById("table-search"),
-    detail: document.getElementById("detail-body"),
-    empty: document.getElementById("empty"),
-    loading: document.getElementById("loading"),
-    error: document.getElementById("error"),
-    btnLoad: document.getElementById("btn-load"),
-    btnRefresh: document.getElementById("btn-refresh"),
-    btnFit: document.getElementById("btn-fit"),
-    btnAll: document.getElementById("btn-all"),
-    btnNone: document.getElementById("btn-none"),
-    tabs: document.querySelectorAll("header .tab"),
-    panels: document.querySelectorAll("#canvas-wrap .panel"),
-    sqlText: document.getElementById("sql-text"),
-    sqlResult: document.getElementById("sql-result"),
-    sqlStatus: document.getElementById("sql-status"),
-    btnRun: document.getElementById("btn-run"),
-    btnXlsx: document.getElementById("btn-xlsx"),
+    listaEsquemas: document.getElementById("schema-list"),
+    busca: document.getElementById("search"),
+    buscaTabela: document.getElementById("table-search"),
+    detalhe: document.getElementById("detail-body"),
+    vazio: document.getElementById("empty"),
+    carregando: document.getElementById("loading"),
+    erro: document.getElementById("error"),
+    btnMontar: document.getElementById("btn-load"),
+    btnAtualizar: document.getElementById("btn-refresh"),
+    btnEnquadrar: document.getElementById("btn-fit"),
+    btnTodos: document.getElementById("btn-all"),
+    btnNenhum: document.getElementById("btn-none"),
+    abas: document.querySelectorAll("header .tab"),
+    paineis: document.querySelectorAll("#canvas-wrap .panel"),
+    sqlTexto: document.getElementById("sql-text"),
+    sqlResultado: document.getElementById("sql-result"),
+    sqlSituacao: document.getElementById("sql-status"),
+    btnExecutar: document.getElementById("btn-run"),
+    btnExcel: document.getElementById("btn-xlsx"),
     btnCsv: document.getElementById("btn-csv"),
-    app: document.getElementById("app"),
-    btnCloseDetail: document.getElementById("btn-close-detail"),
-    btnOpenDetail: document.getElementById("btn-open-detail"),
+    aplicacao: document.getElementById("app"),
+    btnFecharDetalhe: document.getElementById("btn-close-detail"),
+    btnAbrirDetalhe: document.getElementById("btn-open-detail"),
   };
 
-  let lastResult = null;
+  let ultimoResultado = null;
 
-  let schemas = [];
-  let lastData = null;
-  let cy = null;
+  let listaEsquemas = [];
+  let ultimosDados = null;
+  let grafo = null;
 
-  function setOverlay(which, message) {
-    el.empty.classList.toggle("visible", which === "empty");
-    el.loading.classList.toggle("visible", which === "loading");
-    el.error.classList.toggle("visible", which === "error");
-    if (which === "error") el.error.textContent = message || "Erro";
-    else el.error.textContent = "";
+  function definirSobreposicao(qual, mensagem) {
+    elementos.vazio.classList.toggle("visible", qual === "empty");
+    elementos.carregando.classList.toggle("visible", qual === "loading");
+    elementos.erro.classList.toggle("visible", qual === "error");
+    if (qual === "error") elementos.erro.textContent = mensagem || "Erro";
+    else elementos.erro.textContent = "";
   }
 
-  async function api(path) {
-    const res = await fetch(path);
-    const json = await res.json();
-    if (!res.ok || json.ok === false) {
-      throw new Error(json.error || `HTTP ${res.status}`);
+  async function chamarApi(caminho) {
+    const resposta = await fetch(caminho);
+    const corpoJson = await resposta.json();
+    if (!resposta.ok || corpoJson.ok === false) {
+      throw new Error(corpoJson.error || `HTTP ${resposta.status}`);
     }
-    return json;
+    return corpoJson;
   }
 
-  function selectedSchemas() {
-    return Array.from(el.schemaList.querySelectorAll('input[type="checkbox"]:checked'))
+  function esquemasSelecionados() {
+    return Array.from(elementos.listaEsquemas.querySelectorAll('input[type="checkbox"]:checked'))
       .map((c) => c.value);
   }
 
-  function renderSchemaList(filterText) {
-    const q = (filterText || "").trim().toLowerCase();
-    const selected = new Set(selectedSchemas());
-    el.schemaList.innerHTML = "";
-    schemas
+  function renderizarListaEsquemas(textoFiltro) {
+    const q = (textoFiltro || "").trim().toLowerCase();
+    const selecao = new Set(esquemasSelecionados());
+    elementos.listaEsquemas.innerHTML = "";
+    listaEsquemas
       .filter((s) => !q || s.name.toLowerCase().includes(q))
       .forEach((s) => {
-        const label = document.createElement("label");
-        label.className = "schema-item";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.value = s.name;
-        cb.checked = selected.has(s.name);
-        const name = document.createElement("span");
-        name.textContent = s.name;
-        const count = document.createElement("span");
-        count.className = "count";
-        count.textContent = `${s.table_count} tab.`;
-        label.append(cb, name, count);
-        el.schemaList.appendChild(label);
+        const rotuloItem = document.createElement("label");
+        rotuloItem.className = "schema-item";
+        const caixa = document.createElement("input");
+        caixa.type = "checkbox";
+        caixa.value = s.name;
+        caixa.checked = selecao.has(s.name);
+        const spanNome = document.createElement("span");
+        spanNome.textContent = s.name;
+        const contagem = document.createElement("span");
+        contagem.className = "count";
+        contagem.textContent = `${s.table_count} tab.`;
+        rotuloItem.append(caixa, spanNome, contagem);
+        elementos.listaEsquemas.appendChild(rotuloItem);
       });
   }
 
-  const CARD_WIDTH = 300;
+  const LARGURA_CARTAO = 300;
 
-  function nodeHeight(table) {
-    const cols = table.columns || [];
+  function alturaNo(tabela) {
+    const colunasTab = tabela.columns || [];
     // Cabecalho + cada coluna (altura generosa para nomes/tipos longos que quebram linha)
     let h = 40;
-    cols.forEach((c) => {
-      const nameLen = (c.name || "").length;
-      const typeLen = (c.type || "").length;
-      const wraps = Math.ceil(Math.max(nameLen, typeLen) / 28);
-      h += 16 + Math.max(0, wraps - 1) * 12;
+    colunasTab.forEach((c) => {
+      const tamNome = (c.name || "").length;
+      const tamTipo = (c.type || "").length;
+      const quebras = Math.ceil(Math.max(tamNome, tamTipo) / 28);
+      h += 16 + Math.max(0, quebras - 1) * 12;
       if (c.fk) h += 14;
     });
     return Math.max(56, h);
   }
 
-  function cardHtml(data) {
-    const table = data.table;
-    if (!table) return "";
-    const cols = table.columns || [];
-    const rows = cols
+  function htmlCartao(dados) {
+    const tabela = dados.table;
+    if (!tabela) return "";
+    const colunasTab = tabela.columns || [];
+    const linhasHtml = colunasTab
       .map((c) => {
         let tag = "";
-        let rowClass = "erd-row";
+        let classeLinha = "erd-row";
         if (c.pk && c.fk) {
           tag = '<span class="tag pk">PK</span><span class="tag fk">FK</span>';
-          rowClass += " pk fk";
+          classeLinha += " pk fk";
         } else if (c.pk) {
           tag = '<span class="tag pk">PK</span>';
-          rowClass += " pk";
+          classeLinha += " pk";
         } else if (c.fk) {
           tag = '<span class="tag fk">FK</span>';
-          rowClass += " fk";
+          classeLinha += " fk";
         }
-        const ref = c.fk
-          ? `<div class="fk-ref">→ ${escapeHtml(c.fk.ref_table)}.${escapeHtml(c.fk.ref_column || "?")}</div>`
+        const referencia = c.fk
+          ? `<div class="fk-ref">→ ${escaparHtml(c.fk.ref_table)}.${escaparHtml(c.fk.ref_column || "?")}</div>`
           : "";
-        return `<div class="${rowClass}">
+        return `<div class="${classeLinha}">
           <span class="tag">${tag}</span>
-          <span class="col-name">${escapeHtml(c.name)}</span>
-          <span class="col-type">${escapeHtml(c.type)}</span>
-        </div>${ref}`;
+          <span class="col-name">${escaparHtml(c.name)}</span>
+          <span class="col-type">${escaparHtml(c.type)}</span>
+        </div>${referencia}`;
       })
       .join("");
-    const selected = data._selected ? " selected" : "";
-    return `<div class="erd-card${selected}">
-      <div class="erd-head">${escapeHtml(table.id)}</div>
-      <div class="erd-cols">${rows}</div>
+    const selecao = dados._selected ? " selected" : "";
+    return `<div class="erd-card${selecao}">
+      <div class="erd-head">${escaparHtml(tabela.id)}</div>
+      <div class="erd-cols">${linhasHtml}</div>
     </div>`;
   }
 
-  function cardinalityLabel(fromCard, toCard) {
-    const fromMap = {
+  function rotuloCardinalidade(cardOrigem, cardDestino) {
+    const mapaOrigem = {
       zero_or_many: "0..*",
       one_or_many: "1..*",
     };
-    const toMap = {
+    const mapaDestino = {
       one_and_only_one: "1",
       one: "1",
     };
-    return `${fromMap[fromCard] || fromCard}  →  ${toMap[toCard] || toCard}`;
+    return `${mapaOrigem[cardOrigem] || cardOrigem}  →  ${mapaDestino[cardDestino] || cardDestino}`;
   }
 
-  function ensureCy() {
-    if (cy) return cy;
-    cy = cytoscape({
+  function garantirGrafo() {
+    if (grafo) return grafo;
+    grafo = cytoscape({
       container: document.getElementById("cy"),
       style: [
         {
@@ -169,7 +169,7 @@
             "background-opacity": 0,
             "border-width": 0,
             label: "",
-            width: CARD_WIDTH,
+            width: LARGURA_CARTAO,
             height: "data(height)",
             padding: 0,
           },
@@ -199,8 +199,8 @@
             "curve-style": "bezier",
             "loop-direction": "-45deg",
             "loop-sweep": "-30deg",
-            "control-point-step-size": (ele) =>
-              Math.max(CARD_WIDTH, Number(ele.source().data("height")) || 0) * 0.75,
+            "control-point-step-size": (elemento) =>
+              Math.max(LARGURA_CARTAO, Number(elemento.source().data("height")) || 0) * 0.75,
             "text-rotation": "none",
           },
         },
@@ -218,96 +218,96 @@
       pixelRatio: 1,
     });
 
-    if (typeof cy.nodeHtmlLabel === "function") {
-      cy.nodeHtmlLabel([
+    if (typeof grafo.nodeHtmlLabel === "function") {
+      grafo.nodeHtmlLabel([
         {
           query: "node",
           halign: "center",
           valign: "center",
           halignBox: "center",
           valignBox: "center",
-          tpl: cardHtml,
+          tpl: htmlCartao,
         },
       ]);
     }
 
-    cy.on("tap", "node", (evt) => {
-      const node = evt.target;
-      cy.batch(() => {
-        cy.nodes().forEach((n) => {
-          n.data("_selected", n.id() === node.id());
+    grafo.on("tap", "node", (evento) => {
+      const noClicado = evento.target;
+      grafo.batch(() => {
+        grafo.nodes().forEach((n) => {
+          n.data("_selected", n.id() === noClicado.id());
         });
       });
-      showDetail(node.data("table"));
+      mostrarDetalhe(noClicado.data("table"));
     });
 
-    cy.on("tap", (evt) => {
-      if (evt.target === cy) {
-        cy.batch(() => {
-          cy.nodes().forEach((n) => n.data("_selected", false));
+    grafo.on("tap", (evento) => {
+      if (evento.target === grafo) {
+        grafo.batch(() => {
+          grafo.nodes().forEach((n) => n.data("_selected", false));
         });
-        el.detail.innerHTML =
+        elementos.detalhe.innerHTML =
           '<p style="color:var(--muted); font-size:13px;">Clique em uma tabela no diagrama para ver colunas, PK e FK.</p>';
       }
     });
 
-    return cy;
+    return grafo;
   }
 
-  function showDetail(table) {
-    if (!table) return;
-    setDetailCollapsed(false);
-    const items = (table.columns || [])
+  function mostrarDetalhe(tabela) {
+    if (!tabela) return;
+    definirDetalheRecolhido(false);
+    const itensColunas = (tabela.columns || [])
       .map((c) => {
         const tags = [];
         if (c.pk) tags.push('<span class="tag pk">PK</span>');
         if (c.fk) tags.push('<span class="tag fk">FK</span>');
-        const ref = c.fk
-          ? `<div class="ref">→ ${escapeHtml(c.fk.ref_table)}.${escapeHtml(c.fk.ref_column || "?")} <span style="color:var(--muted)">(${escapeHtml(c.fk.constraint)})</span></div>`
+        const referencia = c.fk
+          ? `<div class="ref">→ ${escaparHtml(c.fk.ref_table)}.${escaparHtml(c.fk.ref_column || "?")} <span style="color:var(--muted)">(${escaparHtml(c.fk.constraint)})</span></div>`
           : "";
         return `<div class="col-item">
           <div class="col-top">
             ${tags.join("")}
-            <span class="col-name">${escapeHtml(c.name)}</span>
-            <span class="col-type">${escapeHtml(c.type)}</span>
+            <span class="col-name">${escaparHtml(c.name)}</span>
+            <span class="col-type">${escaparHtml(c.type)}</span>
             <span class="col-null">${c.nullable ? "NULL" : "NOT NULL"}</span>
           </div>
-          ${ref}
+          ${referencia}
         </div>`;
       })
       .join("");
 
-    const rels = (lastData?.relationships || [])
-      .filter((r) => r.from_table === table.id || r.to_table === table.id)
+    const relacoes = (ultimosDados?.relationships || [])
+      .filter((r) => r.from_table === tabela.id || r.to_table === tabela.id)
       .map((r) => {
-        const dir = r.from_table === table.id ? "sai" : "entra";
-        return `<li><strong>${dir}</strong>: ${escapeHtml(r.from_table)}.${escapeHtml(r.from_columns.join(","))}
-          → ${escapeHtml(r.to_table)}.${escapeHtml(r.to_columns.join(","))}
-          <span style="color:var(--muted)">(${cardinalityLabel(r.from_cardinality, r.to_cardinality)})</span></li>`;
+        const direcao = r.from_table === tabela.id ? "sai" : "entra";
+        return `<li><strong>${direcao}</strong>: ${escaparHtml(r.from_table)}.${escaparHtml(r.from_columns.join(","))}
+          → ${escaparHtml(r.to_table)}.${escaparHtml(r.to_columns.join(","))}
+          <span style="color:var(--muted)">(${rotuloCardinalidade(r.from_cardinality, r.to_cardinality)})</span></li>`;
       })
       .join("");
 
-    el.detail.innerHTML = `
-      <div class="title">${escapeHtml(table.id)}</div>
+    elementos.detalhe.innerHTML = `
+      <div class="title">${escaparHtml(tabela.id)}</div>
       <button type="button" id="btn-preview" style="margin-bottom:10px;">Ver dados (primeiras 100 linhas)</button>
-      <div style="color:var(--muted); margin-bottom:10px;">${(table.columns || []).length} colunas · ${(table.pk || []).length ? "PK: " + escapeHtml(table.pk.join(", ")) : "sem PK"}</div>
-      <div class="col-list">${items}</div>
+      <div style="color:var(--muted); margin-bottom:10px;">${(tabela.columns || []).length} colunas · ${(tabela.pk || []).length ? "PK: " + escaparHtml(tabela.pk.join(", ")) : "sem PK"}</div>
+      <div class="col-list">${itensColunas}</div>
       <h2 style="margin-top:16px;">Conexões</h2>
-      ${rels ? `<ul style="padding-left:18px; margin:0; line-height:1.6;">${rels}</ul>` : "<p style='color:var(--muted)'>Sem FKs neste recorte.</p>"}
+      ${relacoes ? `<ul style="padding-left:18px; margin:0; line-height:1.6;">${relacoes}</ul>` : "<p style='color:var(--muted)'>Sem FKs neste recorte.</p>"}
     `;
-    document.getElementById("btn-preview").addEventListener("click", () => previewTable(table.id));
+    document.getElementById("btn-preview").addEventListener("click", () => visualizarTabela(tabela.id));
   }
 
   // ---------- Abas e consulta de dados ----------
 
-  function showTab(name) {
-    el.tabs.forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
-    el.panels.forEach((p) => p.classList.toggle("active", p.id === `panel-${name}`));
-    if (name === "diagrama" && cy) cy.resize();
-    if (name === "sql") {
+  function mostrarAba(nomeAba) {
+    elementos.abas.forEach((t) => t.classList.toggle("active", t.dataset.tab === nomeAba));
+    elementos.paineis.forEach((p) => p.classList.toggle("active", p.id === `panel-${nomeAba}`));
+    if (nomeAba === "diagrama" && grafo) grafo.resize();
+    if (nomeAba === "sql") {
       editor.refresh();
       editor.focus();
-      loadAutocomplete(false);
+      carregarAutocomplete(false);
     }
   }
 
@@ -317,12 +317,12 @@
   let catalogo = null;
   let carregandoCatalogo = null;
 
-  async function loadAutocomplete(refresh) {
-    if (catalogo && !refresh) return catalogo;
-    if (carregandoCatalogo && !refresh) return carregandoCatalogo;
-    carregandoCatalogo = api(`/api/autocomplete${refresh ? "?refresh=1" : ""}`)
-      .then((res) => {
-        catalogo = res.data || {};
+  async function carregarAutocomplete(atualizar) {
+    if (catalogo && !atualizar) return catalogo;
+    if (carregandoCatalogo && !atualizar) return carregandoCatalogo;
+    carregandoCatalogo = chamarApi(`/api/autocomplete${atualizar ? "?refresh=1" : ""}`)
+      .then((resposta) => {
+        catalogo = resposta.data || {};
         return catalogo;
       })
       .catch(() => {
@@ -335,7 +335,7 @@
     return carregandoCatalogo;
   }
 
-  const SQL_KEYWORDS = (
+  const PALAVRAS_SQL = (
     "SELECT FROM WHERE AND OR NOT IN IS NULL LIKE ILIKE BETWEEN EXISTS JOIN LEFT RIGHT INNER FULL OUTER CROSS ON USING " +
     "GROUP BY ORDER ASC DESC HAVING LIMIT OFFSET DISTINCT AS CASE WHEN THEN ELSE END UNION ALL INTERSECT EXCEPT WITH " +
     "INSERT INTO VALUES UPDATE SET DELETE RETURNING CREATE TABLE ALTER DROP INDEX VIEW TRUNCATE BEGIN COMMIT ROLLBACK " +
@@ -347,47 +347,47 @@
       "intersect except set values returning natural lateral window for into select from and or").split(" ")
   );
 
-  function stripQuotes(s) {
+  function tirarAspas(s) {
     return s.replace(/^"|"$/g, "");
   }
 
-  function findTable(schema, table) {
+  function acharTabela(esquema, tabela) {
     if (!catalogo) return null;
-    if (schema) {
-      const cols = catalogo[schema] && catalogo[schema][table];
-      return cols ? { schema, table, cols } : null;
+    if (esquema) {
+      const colunasTab = catalogo[esquema] && catalogo[esquema][tabela];
+      return colunasTab ? { schema: esquema, table: tabela, cols: colunasTab } : null;
     }
-    const prefer = ["public"].concat(Object.keys(catalogo));
-    for (const s of prefer) {
-      if (catalogo[s] && catalogo[s][table]) return { schema: s, table, cols: catalogo[s][table] };
+    const preferidos = ["public"].concat(Object.keys(catalogo));
+    for (const s of preferidos) {
+      if (catalogo[s] && catalogo[s][tabela]) return { schema: s, table: tabela, cols: catalogo[s][tabela] };
     }
     return null;
   }
 
   // Lê "FROM/JOIN/UPDATE/INTO esquema.tabela [AS] apelido" do texto inteiro do editor.
-  function tablesInQuery(text) {
-    const out = {};
-    const re = /\b(?:from|join|update|into)\s+((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)(?:\s+(?:as\s+)?("[^"]+"|[\w$]+))?/gi;
+  function tabelasNaConsulta(texto) {
+    const saida = {};
+    const padrao = /\b(?:from|join|update|into)\s+((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)(?:\s+(?:as\s+)?("[^"]+"|[\w$]+))?/gi;
     let m;
-    while ((m = re.exec(text))) {
-      const partes = m[1].split(".").map(stripQuotes);
-      const found = partes.length === 2 ? findTable(partes[0], partes[1]) : findTable(null, partes[0]);
-      if (!found) continue;
-      out[found.table.toLowerCase()] = found;
-      out[`${found.schema}.${found.table}`.toLowerCase()] = found;
-      const alias = m[2] && stripQuotes(m[2]);
-      if (alias && !NAO_ALIAS.has(alias.toLowerCase())) out[alias.toLowerCase()] = found;
+    while ((m = padrao.exec(texto))) {
+      const partes = m[1].split(".").map(tirarAspas);
+      const achada = partes.length === 2 ? acharTabela(partes[0], partes[1]) : acharTabela(null, partes[0]);
+      if (!achada) continue;
+      saida[achada.table.toLowerCase()] = achada;
+      saida[`${achada.schema}.${achada.table}`.toLowerCase()] = achada;
+      const alias = m[2] && tirarAspas(m[2]);
+      if (alias && !NAO_ALIAS.has(alias.toLowerCase())) saida[alias.toLowerCase()] = achada;
     }
-    return out;
+    return saida;
   }
 
-  function hintItem(text, tipo, kind) {
+  function itemSugestao(texto, tipo, tipoItem) {
     return {
-      text,
-      className: `hint-${kind}`,
-      render(elt) {
-        elt.innerHTML = `<span class="hint-kind">${kind}</span><span class="hint-name">${escapeHtml(text)}</span>` +
-          (tipo ? `<span class="hint-type">${escapeHtml(tipo)}</span>` : "");
+      text: texto,
+      className: `hint-${tipoItem}`,
+      render(elemento) {
+        elemento.innerHTML = `<span class="hint-kind">${tipoItem}</span><span class="hint-name">${escaparHtml(texto)}</span>` +
+          (tipo ? `<span class="hint-type">${escaparHtml(tipo)}</span>` : "");
       },
     };
   }
@@ -399,60 +399,60 @@
     return comeca.concat(contem).slice(0, 300);
   }
 
-  function colunasComoItens(found) {
-    return found.cols.map(([nome, tipo]) => hintItem(nome, tipo, "col"));
+  function colunasComoItens(achada) {
+    return achada.cols.map(([nome, tipo]) => itemSugestao(nome, tipo, "col"));
   }
 
-  function sqlHint(cm) {
+  function sugestaoSql(cm) {
     if (!catalogo) return null;
-    const cur = cm.getCursor();
-    const antes = cm.getLine(cur.line).slice(0, cur.ch);
+    const cursor = cm.getCursor();
+    const antes = cm.getLine(cursor.line).slice(0, cursor.ch);
     const m = antes.match(/((?:(?:"[^"]+"|[\w$]+)\.){0,2})([\w$]*)$/);
     if (!m) return null;
     const prefixo = m[2];
-    const qualificadores = m[1] ? m[1].slice(0, -1).split(".").map(stripQuotes) : [];
-    const from = CodeMirror.Pos(cur.line, cur.ch - prefixo.length);
-    const to = cur;
+    const qualificadores = m[1] ? m[1].slice(0, -1).split(".").map(tirarAspas) : [];
+    const de = CodeMirror.Pos(cursor.line, cursor.ch - prefixo.length);
+    const ate = cursor;
     let itens = [];
 
     if (qualificadores.length === 2) {
-      const found = findTable(qualificadores[0], qualificadores[1]);
-      if (found) itens = colunasComoItens(found);
+      const achada = acharTabela(qualificadores[0], qualificadores[1]);
+      if (achada) itens = colunasComoItens(achada);
     } else if (qualificadores.length === 1) {
       const q = qualificadores[0];
       const ql = q.toLowerCase();
-      const noTexto = tablesInQuery(cm.getValue());
+      const noTexto = tabelasNaConsulta(cm.getValue());
       if (noTexto[ql]) {
         itens = colunasComoItens(noTexto[ql]);
       } else if (catalogo[q]) {
-        itens = Object.keys(catalogo[q]).sort().map((t) => hintItem(t, `${catalogo[q][t].length} col.`, "tab"));
+        itens = Object.keys(catalogo[q]).sort().map((t) => itemSugestao(t, `${catalogo[q][t].length} col.`, "tab"));
       } else {
-        const found = findTable(null, q);
-        if (found) itens = colunasComoItens(found);
+        const achada = acharTabela(null, q);
+        if (achada) itens = colunasComoItens(achada);
       }
     } else {
       if (prefixo.length < 2) return null;
-      const noTexto = tablesInQuery(cm.getValue());
+      const noTexto = tabelasNaConsulta(cm.getValue());
       const vistos = new Set();
       const colunas = [];
       Object.values(noTexto).forEach((f) => {
         f.cols.forEach(([nome, tipo]) => {
           if (vistos.has(nome)) return;
           vistos.add(nome);
-          colunas.push(hintItem(nome, tipo, "col"));
+          colunas.push(itemSugestao(nome, tipo, "col"));
         });
       });
-      const esquemas = Object.keys(catalogo).map((s) => hintItem(s, `${Object.keys(catalogo[s]).length} tab.`, "esq"));
-      const palavras = SQL_KEYWORDS.map((k) => hintItem(k, "", "sql"));
+      const esquemas = Object.keys(catalogo).map((s) => itemSugestao(s, `${Object.keys(catalogo[s]).length} tab.`, "esq"));
+      const palavras = PALAVRAS_SQL.map((k) => itemSugestao(k, "", "sql"));
       itens = filtrar(colunas, prefixo).concat(filtrar(esquemas, prefixo), filtrar(palavras, prefixo));
       if (itens.length === 1 && itens[0].text.toLowerCase() === prefixo.toLowerCase()) return null;
-      return itens.length ? { list: itens, from, to } : null;
+      return itens.length ? { list: itens, from: de, to: ate } : null;
     }
     itens = filtrar(itens, prefixo);
-    return itens.length ? { list: itens, from, to } : null;
+    return itens.length ? { list: itens, from: de, to: ate } : null;
   }
 
-  const editor = CodeMirror.fromTextArea(el.sqlText, {
+  const editor = CodeMirror.fromTextArea(elementos.sqlTexto, {
     mode: "text/x-pgsql",
     theme: "material-darker",
     lineNumbers: true,
@@ -461,35 +461,35 @@
     tabSize: 2,
     lineWrapping: true,
     extraKeys: {
-      "Ctrl-Enter": () => runQuery(),
-      "Cmd-Enter": () => runQuery(),
-      "Ctrl-Space": (cm) => cm.showHint({ hint: sqlHint, completeSingle: false }),
+      "Ctrl-Enter": () => executarConsulta(),
+      "Cmd-Enter": () => executarConsulta(),
+      "Ctrl-Space": (cm) => cm.showHint({ hint: sugestaoSql, completeSingle: false }),
     },
-    hintOptions: { hint: sqlHint, completeSingle: false },
+    hintOptions: { hint: sugestaoSql, completeSingle: false },
   });
 
-  editor.on("inputRead", (cm, change) => {
-    if (change.origin !== "+input") return;
-    const ch = change.text[change.text.length - 1].slice(-1);
-    if (ch === "." || /[\w$]/.test(ch)) {
-      loadAutocomplete(false).then(() => {
-        if (!cm.state.completionActive || ch === ".") {
-          cm.showHint({ hint: sqlHint, completeSingle: false });
+  editor.on("inputRead", (cm, mudanca) => {
+    if (mudanca.origin !== "+input") return;
+    const caractere = mudanca.text[mudanca.text.length - 1].slice(-1);
+    if (caractere === "." || /[\w$]/.test(caractere)) {
+      carregarAutocomplete(false).then(() => {
+        if (!cm.state.completionActive || caractere === ".") {
+          cm.showHint({ hint: sugestaoSql, completeSingle: false });
         }
       });
     }
   });
 
-  const MAX_CELL_CHARS = 300;
-  const GRID_BATCH_SIZE = 200;
+  const MAX_CARACTERES_CELULA = 300;
+  const TAMANHO_LOTE_GRADE = 200;
 
-  function formatCell(v) {
+  function formatarCelula(v) {
     if (v === null || v === undefined) return '<span class="null">NULL</span>';
-    const raw = typeof v === "object" ? JSON.stringify(v) : String(v);
-    if (raw.length > MAX_CELL_CHARS) {
-      return escapeHtml(raw.slice(0, MAX_CELL_CHARS)) + "…";
+    const bruto = typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (bruto.length > MAX_CARACTERES_CELULA) {
+      return escaparHtml(bruto.slice(0, MAX_CARACTERES_CELULA)) + "…";
     }
-    return escapeHtml(raw);
+    return escaparHtml(bruto);
   }
 
   function tipoCurto(tipo) {
@@ -501,216 +501,286 @@
       .replace(/^double precision/, "float8");
   }
 
-  function headerCell(c) {
+  function celulaCabecalho(c) {
     const tags = [];
     if (c.pk) tags.push('<span class="tag pk">PK</span>');
     if (c.fk) tags.push('<span class="tag fk">FK</span>');
-    const notNull = c.nullable === false ? " NOT NULL" : "";
-    const tooltip = [
-      `Coluna: ${c.name} ${c.type || ""}${notNull}`,
+    const naoNulo = c.nullable === false ? " NOT NULL" : "";
+    const dicaTela = [
+      `Coluna: ${c.name} ${c.type || ""}${naoNulo}`,
       c.table ? `Tabela: ${c.table}` : "Tabela: (calculada pela consulta)",
       c.source ? `Origem: ${c.source}` : null,
       c.fk ? `Referencia: ${c.fk}` : null,
     ].filter(Boolean).join("\n");
-    return `<th title="${escapeHtml(tooltip)}">
-      <div class="th-name">${tags.join("")}${escapeHtml(c.name)}</div>
-      <div class="th-type">${escapeHtml(tipoCurto(c.type))}${notNull}</div>
-      ${c.fk ? `<div class="th-fk">→ ${escapeHtml(c.fk)}</div>` : ""}
+    return `<th title="${escaparHtml(dicaTela)}">
+      <div class="th-name">${tags.join("")}${escaparHtml(c.name)}</div>
+      <div class="th-type">${escaparHtml(tipoCurto(c.type))}${naoNulo}</div>
+      ${c.fk ? `<div class="th-fk">→ ${escaparHtml(c.fk)}</div>` : ""}
+      <span class="redimensionador" title="Arraste para ajustar a largura · duplo clique ajusta ao conteúdo"></span>
     </th>`;
   }
 
-  function renderResult(data) {
-    lastResult = data;
-    const temColunas = data.columns && data.columns.length;
-    el.btnCsv.disabled = !data.rows.length;
-    el.btnXlsx.disabled = !temColunas || !data.rows.length;
-    const aviso = data.truncated
-      ? ` · <span class="warn">limitado a ${data.limit} linhas (use WHERE/LIMIT para refinar)</span>`
+  const LARGURA_MIN_COLUNA = 40;
+  const LARGURA_MAX_AJUSTE = 800;
+  const LINHAS_MAX_AJUSTE = 1000;
+
+  function larguraNatural(no) {
+    const intervalo = document.createRange();
+    intervalo.selectNodeContents(no);
+    return intervalo.getBoundingClientRect().width;
+  }
+
+  // Congela as larguras atuais em <col> (table-layout: fixed) e liga arrastar/duplo clique nas alças.
+  function ativarRedimensionamento(tabela) {
+    const colunasGrade = Array.from(tabela.querySelectorAll("colgroup col"));
+    const cabecalhos = Array.from(tabela.querySelectorAll("thead th"));
+    const larguras = cabecalhos.map((th) => Math.ceil(th.getBoundingClientRect().width));
+    colunasGrade.forEach((col, i) => { col.style.width = `${larguras[i]}px`; });
+    tabela.style.width = `${larguras.reduce((soma, l) => soma + l, 0)}px`;
+    tabela.classList.add("grade-fixa");
+
+    function definirLargura(indice, largura) {
+      const anterior = parseFloat(colunasGrade[indice].style.width) || 0;
+      const nova = Math.max(LARGURA_MIN_COLUNA, Math.round(largura));
+      colunasGrade[indice].style.width = `${nova}px`;
+      tabela.style.width = `${(parseFloat(tabela.style.width) || 0) + nova - anterior}px`;
+    }
+
+    tabela.addEventListener("pointerdown", (evento) => {
+      const alca = evento.target.closest(".redimensionador");
+      if (!alca || evento.button !== 0) return;
+      evento.preventDefault();
+      const indice = alca.parentElement.cellIndex;
+      const xInicial = evento.clientX;
+      const larguraInicial = parseFloat(colunasGrade[indice].style.width) || 0;
+      alca.setPointerCapture(evento.pointerId);
+      alca.classList.add("ativo");
+      document.body.classList.add("redimensionando-coluna");
+      const mover = (e) => definirLargura(indice, larguraInicial + e.clientX - xInicial);
+      const soltar = () => {
+        alca.removeEventListener("pointermove", mover);
+        alca.removeEventListener("pointerup", soltar);
+        alca.removeEventListener("pointercancel", soltar);
+        alca.classList.remove("ativo");
+        document.body.classList.remove("redimensionando-coluna");
+      };
+      alca.addEventListener("pointermove", mover);
+      alca.addEventListener("pointerup", soltar);
+      alca.addEventListener("pointercancel", soltar);
+    });
+
+    tabela.addEventListener("dblclick", (evento) => {
+      const alca = evento.target.closest(".redimensionador");
+      if (!alca) return;
+      const th = alca.parentElement;
+      const indice = th.cellIndex;
+      let necessaria = 0;
+      th.querySelectorAll("div").forEach((d) => { necessaria = Math.max(necessaria, larguraNatural(d)); });
+      const linhasGrade = tabela.tBodies[0] ? tabela.tBodies[0].rows : [];
+      const total = Math.min(linhasGrade.length, LINHAS_MAX_AJUSTE);
+      for (let i = 0; i < total; i++) {
+        const celula = linhasGrade[i].cells[indice];
+        if (celula) necessaria = Math.max(necessaria, larguraNatural(celula));
+      }
+      definirLargura(indice, Math.min(LARGURA_MAX_AJUSTE, Math.ceil(necessaria) + 20));
+    });
+  }
+
+  function renderizarResultado(dados) {
+    ultimoResultado = dados;
+    const temColunas = dados.columns && dados.columns.length;
+    elementos.btnCsv.disabled = !dados.rows.length;
+    elementos.btnExcel.disabled = !temColunas || !dados.rows.length;
+    const aviso = dados.truncated
+      ? ` · <span class="warn">limitado a ${dados.limit} linhas (use WHERE/LIMIT para refinar)</span>`
       : "";
     if (!temColunas) {
-      el.sqlStatus.innerHTML = `${escapeHtml(data.status || "OK")} · ${data.elapsed_ms} ms`;
-      const afetadas = data.rowcount >= 0 ? `<br>Linhas afetadas: ${data.rowcount}` : "";
-      el.sqlResult.innerHTML = `<pre class="sql-ok">${escapeHtml(data.status || "Comando executado")}${afetadas}</pre>`;
+      elementos.sqlSituacao.innerHTML = `${escaparHtml(dados.status || "OK")} · ${dados.elapsed_ms} ms`;
+      const afetadas = dados.rowcount >= 0 ? `<br>Linhas afetadas: ${dados.rowcount}` : "";
+      elementos.sqlResultado.innerHTML = `<pre class="sql-ok">${escaparHtml(dados.status || "Comando executado")}${afetadas}</pre>`;
       return;
     }
-    const n = data.row_count;
+    const n = dados.row_count;
     const rotulo = n === 1 ? "linha retornada" : "linhas retornadas";
-    el.sqlStatus.innerHTML = `<b>${n.toLocaleString("pt-BR")}</b> ${rotulo} · ${data.elapsed_ms} ms${aviso}`;
-    const head = `<th class="th-rownum" title="Número da linha">#</th>` + data.columns.map(headerCell).join("");
-    el.sqlResult.onscroll = null;
-    if (!data.rows.length) {
-      el.sqlResult.innerHTML = `<table class="grid"><thead><tr>${head}</tr></thead></table><p class="muted">Nenhuma linha retornada.</p>`;
+    elementos.sqlSituacao.innerHTML = `<b>${n.toLocaleString("pt-BR")}</b> ${rotulo} · ${dados.elapsed_ms} ms${aviso}`;
+    const cabecalho = `<th class="th-rownum" title="Número da linha">#</th>` + dados.columns.map(celulaCabecalho).join("");
+    const grupoColunas = `<colgroup><col>${dados.columns.map(() => "<col>").join("")}</colgroup>`;
+    elementos.sqlResultado.onscroll = null;
+    if (!dados.rows.length) {
+      elementos.sqlResultado.innerHTML = `<table class="grid">${grupoColunas}<thead><tr>${cabecalho}</tr></thead></table><p class="muted">Nenhuma linha retornada.</p>`;
+      ativarRedimensionamento(elementos.sqlResultado.querySelector("table.grid"));
       return;
     }
 
-    el.sqlResult.innerHTML = `<table class="grid"><thead><tr>${head}</tr></thead><tbody></tbody></table><div class="grid-more"></div>`;
-    const tbody = el.sqlResult.querySelector("tbody");
-    const moreBox = el.sqlResult.querySelector(".grid-more");
-    let rendered = 0;
+    elementos.sqlResultado.innerHTML = `<table class="grid">${grupoColunas}<thead><tr>${cabecalho}</tr></thead><tbody></tbody></table><div class="grid-more"></div>`;
+    const corpoTabela = elementos.sqlResultado.querySelector("tbody");
+    const caixaMais = elementos.sqlResultado.querySelector(".grid-more");
+    let renderizadas = 0;
 
-    function buildRow(r, idx) {
-      const tr = document.createElement("tr");
-      let html = `<td class="rownum">${idx + 1}</td>`;
+    function montarLinha(r, idx) {
+      const linhaTr = document.createElement("tr");
+      let htmlLinha = `<td class="rownum">${idx + 1}</td>`;
       for (let j = 0; j < r.length; j++) {
-        html += `<td>${formatCell(r[j])}</td>`;
+        htmlLinha += `<td>${formatarCelula(r[j])}</td>`;
       }
-      tr.innerHTML = html;
-      return tr;
+      linhaTr.innerHTML = htmlLinha;
+      return linhaTr;
     }
 
-    function appendBatch() {
-      if (rendered >= data.rows.length) return;
-      const end = Math.min(rendered + GRID_BATCH_SIZE, data.rows.length);
-      const frag = document.createDocumentFragment();
-      for (let i = rendered; i < end; i++) {
-        frag.appendChild(buildRow(data.rows[i], i));
+    function adicionarLote() {
+      if (renderizadas >= dados.rows.length) return;
+      const fim = Math.min(renderizadas + TAMANHO_LOTE_GRADE, dados.rows.length);
+      const fragmento = document.createDocumentFragment();
+      for (let i = renderizadas; i < fim; i++) {
+        fragmento.appendChild(montarLinha(dados.rows[i], i));
       }
-      tbody.appendChild(frag);
-      rendered = end;
-      updateMore();
+      corpoTabela.appendChild(fragmento);
+      renderizadas = fim;
+      atualizarMais();
     }
 
-    function updateMore() {
-      if (rendered >= data.rows.length) {
-        moreBox.innerHTML = "";
-        el.sqlResult.onscroll = null;
+    function atualizarMais() {
+      if (renderizadas >= dados.rows.length) {
+        caixaMais.innerHTML = "";
+        elementos.sqlResultado.onscroll = null;
         return;
       }
-      const faltam = data.rows.length - rendered;
-      const prox = Math.min(GRID_BATCH_SIZE, faltam);
-      moreBox.innerHTML = `<span>Mostrando ${rendered.toLocaleString("pt-BR")} de ${data.rows.length.toLocaleString("pt-BR")} linhas</span><button type="button" class="grid-more-btn">Carregar mais (+${prox})</button>`;
-      moreBox.querySelector(".grid-more-btn").addEventListener("click", appendBatch);
+      const faltam = dados.rows.length - renderizadas;
+      const prox = Math.min(TAMANHO_LOTE_GRADE, faltam);
+      caixaMais.innerHTML = `<span>Mostrando ${renderizadas.toLocaleString("pt-BR")} de ${dados.rows.length.toLocaleString("pt-BR")} linhas</span><button type="button" class="grid-more-btn">Carregar mais (+${prox})</button>`;
+      caixaMais.querySelector(".grid-more-btn").addEventListener("click", adicionarLote);
     }
 
-    el.sqlResult.onscroll = () => {
-      if (rendered >= data.rows.length) return;
-      if (el.sqlResult.scrollTop + el.sqlResult.clientHeight >= el.sqlResult.scrollHeight - 240) {
-        appendBatch();
+    elementos.sqlResultado.onscroll = () => {
+      if (renderizadas >= dados.rows.length) return;
+      if (elementos.sqlResultado.scrollTop + elementos.sqlResultado.clientHeight >= elementos.sqlResultado.scrollHeight - 240) {
+        adicionarLote();
       }
     };
 
-    appendBatch();
+    adicionarLote();
+    ativarRedimensionamento(elementos.sqlResultado.querySelector("table.grid"));
   }
 
-  function renderError(message) {
-    lastResult = null;
-    el.btnCsv.disabled = true;
-    el.btnXlsx.disabled = true;
-    el.sqlStatus.textContent = "";
-    el.sqlResult.innerHTML = `<pre class="sql-error">${escapeHtml(message)}</pre>`;
+  function renderizarErro(mensagem) {
+    ultimoResultado = null;
+    elementos.btnCsv.disabled = true;
+    elementos.btnExcel.disabled = true;
+    elementos.sqlSituacao.textContent = "";
+    elementos.sqlResultado.innerHTML = `<pre class="sql-error">${escaparHtml(mensagem)}</pre>`;
   }
 
-  async function runQuery() {
+  async function executarConsulta() {
     const sql = (editor.getSelection() || editor.getValue()).trim();
     if (!sql) return;
     if (editor.state.completionActive) editor.state.completionActive.close();
-    el.btnRun.disabled = true;
-    el.sqlStatus.textContent = "Executando…";
+    elementos.btnExecutar.disabled = true;
+    elementos.sqlSituacao.textContent = "Executando…";
     try {
-      const res = await fetch("/api/query", {
+      const resposta = await fetch("/api/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sql }),
       });
-      const json = await res.json();
-      if (!res.ok || json.ok === false) throw new Error(json.error || `HTTP ${res.status}`);
-      renderResult(json.data);
-    } catch (err) {
-      renderError(String(err.message || err));
+      const corpoJson = await resposta.json();
+      if (!resposta.ok || corpoJson.ok === false) throw new Error(corpoJson.error || `HTTP ${resposta.status}`);
+      renderizarResultado(corpoJson.data);
+    } catch (erro) {
+      renderizarErro(String(erro.message || erro));
     } finally {
-      el.btnRun.disabled = false;
+      elementos.btnExecutar.disabled = false;
     }
   }
 
-  async function previewTable(tableId) {
-    showTab("sql");
-    el.sqlStatus.textContent = "Carregando…";
+  async function visualizarTabela(idTabela) {
+    mostrarAba("sql");
+    elementos.sqlSituacao.textContent = "Carregando…";
     try {
-      const res = await api(`/api/preview?tabela=${encodeURIComponent(tableId)}&limite=100`);
-      editor.setValue(res.data.sql);
-      renderResult(res.data);
-    } catch (err) {
-      renderError(String(err.message || err));
+      const resposta = await chamarApi(`/api/preview?tabela=${encodeURIComponent(idTabela)}&limite=100`);
+      editor.setValue(resposta.data.sql);
+      renderizarResultado(resposta.data);
+    } catch (erro) {
+      renderizarErro(String(erro.message || erro));
     }
   }
 
-  function toCsv(data) {
-    const esc = (v) => {
+  function paraCsv(dados) {
+    const escaparCsv = (v) => {
       if (v === null || v === undefined) return "";
       const s = typeof v === "object" ? JSON.stringify(v) : String(v);
       return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const lines = [data.columns.map((c) => esc(c.name)).join(";")];
-    data.rows.forEach((r) => lines.push(r.map(esc).join(";")));
-    return lines.join("\r\n");
+    const linhasCsv = [dados.columns.map((c) => escaparCsv(c.name)).join(";")];
+    dados.rows.forEach((r) => linhasCsv.push(r.map(escaparCsv).join(";")));
+    return linhasCsv.join("\r\n");
   }
 
-  el.tabs.forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
-  el.btnRun.addEventListener("click", runQuery);
-  el.btnCsv.addEventListener("click", async () => {
-    if (!lastResult) return;
+  elementos.abas.forEach((t) => t.addEventListener("click", () => mostrarAba(t.dataset.tab)));
+  elementos.btnExecutar.addEventListener("click", executarConsulta);
+  elementos.btnCsv.addEventListener("click", async () => {
+    if (!ultimoResultado) return;
     try {
-      await navigator.clipboard.writeText(toCsv(lastResult));
-      el.btnCsv.textContent = "Copiado!";
-      setTimeout(() => { el.btnCsv.textContent = "Copiar CSV"; }, 1500);
-    } catch (err) {
-      alert("Não foi possível copiar: " + err);
+      await navigator.clipboard.writeText(paraCsv(ultimoResultado));
+      elementos.btnCsv.textContent = "Copiado!";
+      setTimeout(() => { elementos.btnCsv.textContent = "Copiar CSV"; }, 1500);
+    } catch (erro) {
+      alert("Não foi possível copiar: " + erro);
     }
   });
 
-  el.btnXlsx.addEventListener("click", async () => {
-    if (!lastResult || !lastResult.rows.length) return;
-    const textoOriginal = el.btnXlsx.textContent;
-    el.btnXlsx.disabled = true;
-    el.btnXlsx.textContent = "Gerando Excel…";
+  elementos.btnExcel.addEventListener("click", async () => {
+    if (!ultimoResultado || !ultimoResultado.rows.length) return;
+    const textoOriginal = elementos.btnExcel.textContent;
+    elementos.btnExcel.disabled = true;
+    elementos.btnExcel.textContent = "Gerando Excel…";
     try {
-      const res = await fetch("/api/export-xlsx", {
+      const resposta = await fetch("/api/export-xlsx", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ columns: lastResult.columns, rows: lastResult.rows }),
+        body: JSON.stringify({ columns: ultimoResultado.columns, rows: ultimoResultado.rows }),
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `HTTP ${res.status}`);
+      if (!resposta.ok) {
+        const erro = await resposta.json().catch(() => ({}));
+        throw new Error(erro.error || `HTTP ${resposta.status}`);
       }
-      const blob = await res.blob();
-      const disp = res.headers.get("Content-Disposition") || "";
-      const match = disp.match(/filename="([^"]+)"/);
-      const nome = match ? match[1] : "consulta.xlsx";
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = nome;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      const arquivo = await resposta.blob();
+      const disposicao = resposta.headers.get("Content-Disposition") || "";
+      const achado = disposicao.match(/filename="([^"]+)"/);
+      const nome = achado ? achado[1] : "consulta.xlsx";
+      const url = URL.createObjectURL(arquivo);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = nome;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
       URL.revokeObjectURL(url);
-    } catch (err) {
-      alert("Erro ao exportar Excel: " + (err.message || err));
+    } catch (erro) {
+      alert("Erro ao exportar Excel: " + (erro.message || erro));
     } finally {
-      el.btnXlsx.textContent = textoOriginal;
-      el.btnXlsx.disabled = !lastResult || !lastResult.rows.length;
+      elementos.btnExcel.textContent = textoOriginal;
+      elementos.btnExcel.disabled = !ultimoResultado || !ultimoResultado.rows.length;
     }
   });
 
-  function setDetailCollapsed(collapsed) {
-    el.app.classList.toggle("detail-collapsed", collapsed);
-    try { localStorage.setItem("erd_detail_collapsed", collapsed ? "1" : "0"); } catch (_) {}
+  function definirDetalheRecolhido(recolhido) {
+    elementos.aplicacao.classList.toggle("detail-collapsed", recolhido);
+    try { localStorage.setItem("erd_detail_collapsed", recolhido ? "1" : "0"); } catch (_) {}
     setTimeout(() => {
-      if (cy) cy.resize();
+      if (grafo) grafo.resize();
       editor.refresh();
     }, 300);
   }
 
-  el.btnCloseDetail.addEventListener("click", () => setDetailCollapsed(true));
-  el.btnOpenDetail.addEventListener("click", () => setDetailCollapsed(false));
+  elementos.btnFecharDetalhe.addEventListener("click", () => definirDetalheRecolhido(true));
+  elementos.btnAbrirDetalhe.addEventListener("click", () => definirDetalheRecolhido(false));
   try {
     if (localStorage.getItem("erd_detail_collapsed") === "1") {
-      el.app.classList.add("detail-collapsed");
+      elementos.aplicacao.classList.add("detail-collapsed");
     }
   } catch (_) {}
 
-  function escapeHtml(s) {
+  function escaparHtml(s) {
     return String(s)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
@@ -718,46 +788,46 @@
       .replace(/"/g, "&quot;");
   }
 
-  function buildGraph(data) {
-    lastData = data;
-    const graph = ensureCy();
-    const elements = [];
+  function montarGrafo(dados) {
+    ultimosDados = dados;
+    const grafoAtual = garantirGrafo();
+    const elementosGrafo = [];
 
-    (data.tables || []).forEach((t) => {
-      elements.push({
+    (dados.tables || []).forEach((t) => {
+      elementosGrafo.push({
         group: "nodes",
         data: {
           id: t.id,
-          height: nodeHeight(t),
+          height: alturaNo(t),
           table: t,
           _selected: false,
         },
       });
     });
 
-    (data.relationships || []).forEach((r) => {
-      elements.push({
+    (dados.relationships || []).forEach((r) => {
+      elementosGrafo.push({
         group: "edges",
         data: {
           id: r.id,
           source: r.from_table,
           target: r.to_table,
-          label: `${r.from_columns.join(",")}\n${cardinalityLabel(r.from_cardinality, r.to_cardinality)}`,
+          label: `${r.from_columns.join(",")}\n${rotuloCardinalidade(r.from_cardinality, r.to_cardinality)}`,
           rel: r,
         },
       });
     });
 
-    graph.elements().remove();
-    graph.add(elements);
+    grafoAtual.elements().remove();
+    grafoAtual.add(elementosGrafo);
 
-    if (elements.length === 0) {
-      setOverlay("empty");
+    if (elementosGrafo.length === 0) {
+      definirSobreposicao("empty");
       return;
     }
 
-    setOverlay(null);
-    graph.layout({
+    definirSobreposicao(null);
+    grafoAtual.layout({
       name: "dagre",
       rankDir: "LR",
       nodeSep: 40,
@@ -766,108 +836,108 @@
       animate: false,
     }).run();
 
-    graph.fit(undefined, 40);
+    grafoAtual.fit(undefined, 40);
     requestAnimationFrame(() => {
-      graph.resize();
-      graph.forceRender();
+      grafoAtual.resize();
+      grafoAtual.forceRender();
     });
   }
 
-  async function loadMetaAndSchemas(refresh) {
-    setOverlay("loading");
+  async function carregarMetaEEsquemas(atualizar) {
+    definirSobreposicao("loading");
     try {
-      const q = refresh ? "?refresh=1" : "";
-      const metaRes = await api(`/api/meta${q}`);
-      const m = metaRes.meta;
-      el.meta.textContent =
+      const q = atualizar ? "?refresh=1" : "";
+      const respostaMeta = await chamarApi(`/api/meta${q}`);
+      const m = respostaMeta.meta;
+      elementos.meta.textContent =
         `${m.database} @ ${m.host}:${m.port} · ${m.schema_count} esquemas · ${m.table_count} tabelas · lido ${m.fetched_at}`;
       if (m.titulo) {
         document.getElementById("titulo").textContent = m.titulo;
         document.title = m.titulo;
       }
-      const banner = document.getElementById("banner-escrita");
-      banner.className = m.permite_escrita ? "escrita" : "leitura";
-      banner.textContent = m.permite_escrita
+      const faixa = document.getElementById("banner-escrita");
+      faixa.className = m.permite_escrita ? "escrita" : "leitura";
+      faixa.textContent = m.permite_escrita
         ? `ESCRITA LIBERADA - UPDATE/DELETE/INSERT/DDL são efetivados na hora no banco ${m.database}`
         : `Somente leitura - banco ${m.database}`;
-      if (refresh) loadAutocomplete(true);
-      const schemasRes = await api(`/api/schemas${refresh ? "?refresh=1" : ""}`);
-      schemas = schemasRes.schemas || [];
-      renderSchemaList(el.search.value);
-      setOverlay("empty");
-    } catch (err) {
-      el.meta.textContent = "Falha ao ler o banco";
-      setOverlay("error", String(err.message || err));
+      if (atualizar) carregarAutocomplete(true);
+      const respostaEsquemas = await chamarApi(`/api/schemas${atualizar ? "?refresh=1" : ""}`);
+      listaEsquemas = respostaEsquemas.schemas || [];
+      renderizarListaEsquemas(elementos.busca.value);
+      definirSobreposicao("empty");
+    } catch (erro) {
+      elementos.meta.textContent = "Falha ao ler o banco";
+      definirSobreposicao("error", String(erro.message || erro));
     }
   }
 
-  async function mountDiagram(refresh) {
-    const selected = selectedSchemas();
-    if (!selected.length) {
-      setOverlay("empty");
+  async function montarDiagrama(atualizar) {
+    const selecao = esquemasSelecionados();
+    if (!selecao.length) {
+      definirSobreposicao("empty");
       alert("Marque pelo menos um esquema.");
       return;
     }
-    if (selected.length > 8) {
-      const ok = confirm(
-        `Você marcou ${selected.length} esquemas. O diagrama pode ficar pesado. Continuar?`
+    if (selecao.length > 8) {
+      const confirmado = confirm(
+        `Você marcou ${selecao.length} esquemas. O diagrama pode ficar pesado. Continuar?`
       );
-      if (!ok) return;
+      if (!confirmado) return;
     }
 
-    showTab("diagrama");
-    setOverlay("loading");
-    el.btnLoad.disabled = true;
+    mostrarAba("diagrama");
+    definirSobreposicao("loading");
+    elementos.btnMontar.disabled = true;
     try {
-      const params = new URLSearchParams();
-      params.set("schemas", selected.join(","));
-      if (refresh) params.set("refresh", "1");
-      const res = await api(`/api/schema?${params.toString()}`);
-      buildGraph(res.data);
-      const n = (res.data.tables || []).length;
-      if (n === 0) setOverlay("empty");
-    } catch (err) {
-      setOverlay("error", String(err.message || err));
+      const parametros = new URLSearchParams();
+      parametros.set("schemas", selecao.join(","));
+      if (atualizar) parametros.set("refresh", "1");
+      const resposta = await chamarApi(`/api/schema?${parametros.toString()}`);
+      montarGrafo(resposta.data);
+      const n = (resposta.data.tables || []).length;
+      if (n === 0) definirSobreposicao("empty");
+    } catch (erro) {
+      definirSobreposicao("error", String(erro.message || erro));
     } finally {
-      el.btnLoad.disabled = false;
+      elementos.btnMontar.disabled = false;
     }
   }
 
-  el.search.addEventListener("input", () => renderSchemaList(el.search.value));
-  el.btnAll.addEventListener("click", () => {
-    el.schemaList.querySelectorAll('input[type="checkbox"]').forEach((c) => {
+  elementos.busca.addEventListener("input", () => renderizarListaEsquemas(elementos.busca.value));
+  elementos.btnTodos.addEventListener("click", () => {
+    elementos.listaEsquemas.querySelectorAll('input[type="checkbox"]').forEach((c) => {
       c.checked = true;
     });
   });
-  el.btnNone.addEventListener("click", () => {
-    el.schemaList.querySelectorAll('input[type="checkbox"]').forEach((c) => {
+  elementos.btnNenhum.addEventListener("click", () => {
+    elementos.listaEsquemas.querySelectorAll('input[type="checkbox"]').forEach((c) => {
       c.checked = false;
     });
   });
-  el.btnLoad.addEventListener("click", () => mountDiagram(false));
-  el.btnRefresh.addEventListener("click", async () => {
-    await loadMetaAndSchemas(true);
-    if (selectedSchemas().length) await mountDiagram(true);
+  elementos.btnMontar.addEventListener("click", () => montarDiagrama(false));
+  elementos.btnAtualizar.addEventListener("click", async () => {
+    await carregarMetaEEsquemas(true);
+    if (esquemasSelecionados().length) await montarDiagrama(true);
   });
-  el.btnFit.addEventListener("click", () => {
-    if (cy) cy.fit(undefined, 40);
+  elementos.btnEnquadrar.addEventListener("click", () => {
+    if (grafo) grafo.fit(undefined, 40);
   });
 
-  el.tableSearch.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || !cy) return;
-    const q = el.tableSearch.value.trim().toLowerCase();
+  elementos.buscaTabela.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !grafo) return;
+    const q = elementos.buscaTabela.value.trim().toLowerCase();
     if (!q) return;
-    const found = cy.nodes().filter((n) => n.id().toLowerCase().includes(q));
-    if (!found.length) {
+    const achada = grafo.nodes().filter((n) => n.id().toLowerCase().includes(q));
+    if (!achada.length) {
       alert("Tabela não encontrada no diagrama atual.");
       return;
     }
-    const target = found[0];
-    cy.animate({ center: { eles: target }, zoom: Math.max(cy.zoom(), 1) }, { duration: 300 });
-    cy.nodes().unselect();
-    target.select();
-    showDetail(target.data("table"));
+    const alvo = achada[0];
+    grafo.animate({ center: { eles: alvo }, zoom: Math.max(grafo.zoom(), 1) }, { duration: 300 });
+    grafo.nodes().unselect();
+    alvo.select();
+    mostrarDetalhe(alvo.data("table"));
   });
 
-  loadMetaAndSchemas(false);
+  carregarMetaEEsquemas(false);
 })();

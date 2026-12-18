@@ -14,17 +14,17 @@ import time
 import uuid
 from typing import Any
 
-from catalog import _fetch_raw
-from config import load_env
+from catalog import _ler_catalogo_bruto
+from config import carregar_env
 from erros_pg import formatar_erro_conexao, formatar_erro_pg
 
 
 def _permite_escrita() -> bool:
-    return load_env().get("PERMITIR_ESCRITA", "false").strip().lower() in ("1", "true", "sim", "yes")
+    return carregar_env().get("PERMITIR_ESCRITA", "false").strip().lower() in ("1", "true", "sim", "yes")
 
 
-def _conn_kwargs() -> dict[str, Any]:
-    env = load_env()
+def _parametros_conexao() -> dict[str, Any]:
+    env = carregar_env()
     return {
         "host": "localhost",
         "port": int(env["BANCO_PORTA"]),
@@ -35,7 +35,7 @@ def _conn_kwargs() -> dict[str, Any]:
 
 
 def _limites() -> tuple[int, int]:
-    env = load_env()
+    env = carregar_env()
     return int(env["LIMITE_LINHAS"]), int(env["TIMEOUT_CONSULTA_MS"])
 
 # ---------- daqui para baixo o código é igual no consulta-externa ----------
@@ -81,31 +81,31 @@ def _valor(v: Any) -> Any:
     return str(v)
 
 
-def _metadados(conn, description, database: str) -> list[dict[str, Any]]:
-    origens = [(d.table_oid, d.table_column) for d in description if d.table_oid]
+def _metadados(conexao, descricao, banco: str) -> list[dict[str, Any]]:
+    origens = [(d.table_oid, d.table_column) for d in descricao if d.table_oid]
     por_origem: dict[tuple[int, int], tuple] = {}
     tipos: dict[int, str] = {}
-    with conn.cursor() as cur:
+    with conexao.cursor() as cursor:
         if origens:
-            cur.execute(SQL_META_COLUNAS, ([o for o, _ in origens], [c for _, c in origens]))
-            for row in cur.fetchall():
-                por_origem[(row[0], row[1])] = row
-        cur.execute(SQL_META_TIPOS, ([d.type_code for d in description],))
-        tipos = {oid: nome for oid, nome in cur.fetchall()}
+            cursor.execute(SQL_META_COLUNAS, ([o for o, _ in origens], [c for _, c in origens]))
+            for registro in cursor.fetchall():
+                por_origem[(registro[0], registro[1])] = registro
+        cursor.execute(SQL_META_TIPOS, ([d.type_code for d in descricao],))
+        tipos = {oid: nome for oid, nome in cursor.fetchall()}
 
     colunas = []
-    for d in description:
+    for d in descricao:
         info = por_origem.get((d.table_oid, d.table_column)) if d.table_oid else None
         if info:
-            _, _, schema, tabela, coluna, tipo, notnull, pk, fk = info
+            _, _, esquema, tabela, coluna, tipo, nao_nulo, pk, fk = info
             colunas.append({
                 "name": d.name,
                 "type": tipo,
-                "nullable": not notnull,
+                "nullable": not nao_nulo,
                 "pk": bool(pk),
                 "fk": fk,
-                "source": f"{schema}.{tabela}.{coluna}",
-                "table": f"{database}.{schema}.{tabela}",
+                "source": f"{esquema}.{tabela}.{coluna}",
+                "table": f"{banco}.{esquema}.{tabela}",
             })
         else:
             colunas.append({
@@ -120,8 +120,8 @@ def _metadados(conn, description, database: str) -> list[dict[str, Any]]:
     return colunas
 
 
-def _formatar_erro(exc) -> str:
-    texto = (getattr(exc, "pgerror", None) or str(exc) or "erro").strip()
+def _formatar_erro(excecao) -> str:
+    texto = (getattr(excecao, "pgerror", None) or str(excecao) or "erro").strip()
     return texto
 
 
@@ -131,81 +131,81 @@ def executar_sql(sql: str, limite: int | None = None) -> dict[str, Any]:
     texto = (sql or "").strip()
     if not texto:
         raise ValueError("Consulta vazia.")
-    limite_padrao, timeout_ms = _limites()
+    limite_padrao, tempo_limite_ms = _limites()
     limite = max(1, min(int(limite or limite_padrao), limite_padrao))
-    kwargs = _conn_kwargs()
+    parametros = _parametros_conexao()
 
     inicio = time.time()
     try:
-        conn = psycopg2.connect(
-            **kwargs,
-            options=f"-c statement_timeout={int(timeout_ms)}",
+        conexao = psycopg2.connect(
+            **parametros,
+            options=f"-c statement_timeout={int(tempo_limite_ms)}",
             application_name="consulta-externa",
             connect_timeout=5,
         )
-    except psycopg2.OperationalError as exc:
-        raise ErroSql(formatar_erro_conexao(exc, kwargs["host"], kwargs["port"], kwargs["dbname"])) from exc
+    except psycopg2.OperationalError as excecao:
+        raise ErroSql(formatar_erro_conexao(excecao, parametros["host"], parametros["port"], parametros["dbname"])) from excecao
     try:
-        conn.set_session(autocommit=True, readonly=not _permite_escrita())
-        with conn.cursor() as cur:
+        conexao.set_session(autocommit=True, readonly=not _permite_escrita())
+        with conexao.cursor() as cursor:
             try:
-                cur.execute(texto)
-            except psycopg2.Error as exc:
-                raise ErroSql(formatar_erro_pg(exc, texto)) from exc
-            elapsed = int((time.time() - inicio) * 1000)
+                cursor.execute(texto)
+            except psycopg2.Error as excecao:
+                raise ErroSql(formatar_erro_pg(excecao, texto)) from excecao
+            decorrido_ms = int((time.time() - inicio) * 1000)
             resposta: dict[str, Any] = {
-                "status": cur.statusmessage,
-                "rowcount": cur.rowcount,
-                "elapsed_ms": elapsed,
-                "database": kwargs["dbname"],
+                "status": cursor.statusmessage,
+                "rowcount": cursor.rowcount,
+                "elapsed_ms": decorrido_ms,
+                "database": parametros["dbname"],
                 "columns": [],
                 "rows": [],
                 "row_count": 0,
                 "truncated": False,
                 "limit": limite,
             }
-            if cur.description is None:
+            if cursor.description is None:
                 return resposta
-            linhas = cur.fetchmany(limite + 1)
-            description = cur.description
+            linhas = cursor.fetchmany(limite + 1)
+            descricao = cursor.description
         resposta["truncated"] = len(linhas) > limite
         linhas = linhas[:limite]
         resposta["rows"] = [[_valor(v) for v in linha] for linha in linhas]
         resposta["row_count"] = len(linhas)
         try:
-            resposta["columns"] = _metadados(conn, description, kwargs["dbname"])
+            resposta["columns"] = _metadados(conexao, descricao, parametros["dbname"])
         except psycopg2.Error:
-            resposta["columns"] = [{"name": d.name, "type": str(d.type_code)} for d in description]
+            resposta["columns"] = [{"name": d.name, "type": str(d.type_code)} for d in descricao]
         return resposta
     finally:
-        conn.close()
+        conexao.close()
 
 
-def _quote_ident(nome: str) -> str:
+def _citar_identificador(nome: str) -> str:
     return '"' + nome.replace('"', '""') + '"'
 
 
-def preview_tabela(tabela_id: str, limite: int | None = None) -> dict[str, Any]:
+def pre_visualizar_tabela(tabela_id: str, limite: int | None = None) -> dict[str, Any]:
     limite = max(1, min(int(limite or 100), _limites()[0]))
     if "." not in tabela_id:
         raise ValueError("Informe a tabela como esquema.nome")
-    schema, nome = tabela_id.split(".", 1)
-    existentes = {(t["schema"], t["tabela"]) for t in _fetch_raw()["tabelas"]}
-    if (schema, nome) not in existentes:
+    esquema, nome = tabela_id.split(".", 1)
+    existentes = {(t["schema"], t["tabela"]) for t in _ler_catalogo_bruto()["tabelas"]}
+    if (esquema, nome) not in existentes:
         raise ValueError(f"Tabela não encontrada no catálogo: {tabela_id}")
-    sql = f"SELECT * FROM {_quote_ident(schema)}.{_quote_ident(nome)} LIMIT {limite}"
+    sql = f"SELECT * FROM {_citar_identificador(esquema)}.{_citar_identificador(nome)} LIMIT {limite}"
     resultado = executar_sql(sql, limite)
     resultado["sql"] = sql
     return resultado
 
 
-def get_autocomplete(force: bool = False) -> dict[str, dict[str, list[list[str]]]]:
+def obter_autocomplete(forcar: bool = False) -> dict[str, dict[str, list[list[str]]]]:
     """{esquema: {tabela: [[coluna, tipo], ...]}} a partir do catálogo em cache."""
-    raw = _fetch_raw(force=force)
-    mapa: dict[str, dict[str, list[list[str]]]] = {s: {} for s in raw["esquemas"]}
-    for t in raw["tabelas"]:
+    bruto = _ler_catalogo_bruto(forcar=forcar)
+    mapa: dict[str, dict[str, list[list[str]]]] = {s: {} for s in bruto["esquemas"]}
+    for t in bruto["tabelas"]:
         mapa.setdefault(t["schema"], {})[t["tabela"]] = []
-    for c in raw["colunas"]:
+    for c in bruto["colunas"]:
         tabelas = mapa.get(c["schema"], {})
         if c["tabela"] in tabelas:
             tabelas[c["tabela"]].append([c["coluna"], c["tipo"]])

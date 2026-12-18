@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-# Classes genéricas de SQLSTATE (2 primeiros dígitos), usadas como fallback.
+# Classes genéricas de SQLSTATE (2 primeiros dígitos), usadas como último recurso.
 _CLASSES_SQLSTATE: dict[str, str] = {
     "02": "Nenhum dado encontrado",
     "08": "Erro de conexão com o banco de dados",
@@ -137,8 +137,8 @@ _PADROES_MENSAGEM: list[tuple[re.Pattern[str], Any]] = [
      lambda m: "Cláusula WITH que altera dados (INSERT/UPDATE/DELETE) só pode ficar no nível principal da consulta."),
 ]
 
-# Mapeamento fallback por pgcode quando a mensagem não casou com regex específico.
-_POR_PGCODE: dict[str, str] = {
+# Tradução por código do Postgres quando a mensagem não casou com nenhum padrão específico.
+_POR_CODIGO_PG: dict[str, str] = {
     "42601": "Erro de sintaxe na consulta SQL.",
     "42P01": "Tabela ou visão não encontrada.",
     "42703": "Coluna não encontrada.",
@@ -184,17 +184,17 @@ _PADROES_DICA: list[tuple[re.Pattern[str], Any]] = [
 ]
 
 
-def _traduzir_dica(hint: str) -> str:
-    h = hint.strip()
-    for padrao, fn in _PADROES_DICA:
+def _traduzir_dica(texto_dica: str) -> str:
+    h = texto_dica.strip()
+    for padrao, traduzir in _PADROES_DICA:
         m = padrao.match(h)
         if m:
-            return fn(m)
+            return traduzir(m)
     return h
 
 
-def _traduzir_detalhe(detail: str) -> str:
-    d = detail.strip()
+def _traduzir_detalhe(texto_detalhe: str) -> str:
+    d = texto_detalhe.strip()
     m = re.match(r"^Key \((.+)\)=\((.+)\) already exists\.$", d)
     if m:
         return f"A chave ({m.group(1)})=({m.group(2)}) já existe."
@@ -207,76 +207,76 @@ def _traduzir_detalhe(detail: str) -> str:
     return d
 
 
-def _apontar_posicao(sql: str, pos_str: str | None) -> str | None:
-    if not sql or not pos_str:
+def _apontar_posicao(sql: str, posicao_txt: str | None) -> str | None:
+    if not sql or not posicao_txt:
         return None
     try:
-        pos = int(pos_str) - 1  # Postgres usa índice 1-based
+        indice = int(posicao_txt) - 1  # Postgres usa índice 1-based
     except ValueError:
         return None
-    if pos < 0:
+    if indice < 0:
         return None
-    pos = min(pos, len(sql))
-    antes = sql[:pos]
+    indice = min(indice, len(sql))
+    antes = sql[:indice]
     linha_num = antes.count("\n") + 1
     inicio_linha = antes.rfind("\n") + 1
     fim_linha = sql.find("\n", inicio_linha)
     if fim_linha == -1:
         fim_linha = len(sql)
     linha_txt = sql[inicio_linha:fim_linha]
-    col_num = pos - inicio_linha + 1
-    seta = " " * (col_num - 1) + "^"
-    return f"Linha {linha_num}, coluna {col_num}:\n  {linha_txt}\n  {seta}"
+    num_col = indice - inicio_linha + 1
+    seta = " " * (num_col - 1) + "^"
+    return f"Linha {linha_num}, coluna {num_col}:\n  {linha_txt}\n  {seta}"
 
 
-def formatar_erro_conexao(exc: Exception, host: str, port: Any, dbname: str) -> str:
+def formatar_erro_conexao(excecao: Exception, servidor: str, porta: Any, nome_banco: str) -> str:
     """Traduz erros de conexão (OperationalError) para PT-BR."""
-    bruto = (getattr(exc, "pgerror", None) or str(exc) or "").strip()
-    low = bruto.lower()
-    if "connection refused" in low or "could not connect" in low:
-        motivo = f"Conexão recusada em {host}:{port} — verifique se o container do Postgres está rodando."
-    elif "timeout expired" in low:
-        motivo = f"Tempo esgotado ao conectar em {host}:{port}/{dbname}."
-    elif "password authentication failed" in low:
+    bruto = (getattr(excecao, "pgerror", None) or str(excecao) or "").strip()
+    minusculo = bruto.lower()
+    if "connection refused" in minusculo or "could not connect" in minusculo:
+        motivo = f"Conexão recusada em {servidor}:{porta} — verifique se o container do Postgres está rodando."
+    elif "timeout expired" in minusculo:
+        motivo = f"Tempo esgotado ao conectar em {servidor}:{porta}/{nome_banco}."
+    elif "password authentication failed" in minusculo:
         motivo = "Falha de autenticação: usuário ou senha incorretos no .env."
-    elif "does not exist" in low and "database" in low:
-        motivo = f'O banco de dados "{dbname}" não existe no servidor {host}:{port}.'
-    elif "could not translate host name" in low:
-        motivo = f'Não foi possível resolver o endereço do servidor "{host}".'
+    elif "does not exist" in minusculo and "database" in minusculo:
+        motivo = f'O banco de dados "{nome_banco}" não existe no servidor {servidor}:{porta}.'
+    elif "could not translate host name" in minusculo:
+        motivo = f'Não foi possível resolver o endereço do servidor "{servidor}".'
     else:
-        motivo = f"Não foi possível conectar em {host}:{port}/{dbname}."
+        motivo = f"Não foi possível conectar em {servidor}:{porta}/{nome_banco}."
     return f"{motivo}\nDetalhe técnico: {bruto}" if bruto else motivo
 
 
-def formatar_erro_pg(exc: Exception, sql: str = "") -> str:
+def formatar_erro_pg(excecao: Exception, sql: str = "") -> str:
     """Formata qualquer psycopg2.Error em mensagem clara em PT-BR."""
-    pgcode = getattr(exc, "pgcode", None) or ""
-    diag = getattr(exc, "diag", None)
-    primaria = (getattr(diag, "message_primary", None) or "").strip()
-    detalhe = (getattr(diag, "message_detail", None) or "").strip()
-    dica = (getattr(diag, "message_hint", None) or "").strip()
-    posicao = getattr(diag, "statement_position", None)
+    codigo_pg = getattr(excecao, "pgcode", None) or ""
+    diagnostico = getattr(excecao, "diag", None)
+    primaria = (getattr(diagnostico, "message_primary", None) or "").strip()
+    detalhe = (getattr(diagnostico, "message_detail", None) or "").strip()
+    dica = (getattr(diagnostico, "message_hint", None) or "").strip()
+    posicao = getattr(diagnostico, "statement_position", None)
 
     if not primaria:
-        bruto = (getattr(exc, "pgerror", None) or str(exc) or "Erro desconhecido").strip()
+        bruto = (getattr(excecao, "pgerror", None) or str(excecao) or "Erro desconhecido").strip()
         primaria = bruto.splitlines()[0].removeprefix("ERROR:").strip()
 
     traduzida = None
-    for padrao, fn in _PADROES_MENSAGEM:
+    for padrao, traduzir in _PADROES_MENSAGEM:
         m = padrao.match(primaria)
         if m:
-            traduzida = fn(m)
+            traduzida = traduzir(m)
             break
 
     if not traduzida:
-        if pgcode in _POR_PGCODE:
-            traduzida = f"{_POR_PGCODE[pgcode]}\nMensagem original: {primaria}"
-        elif len(pgcode) >= 2 and pgcode[:2] in _CLASSES_SQLSTATE:
-            traduzida = f"{_CLASSES_SQLSTATE[pgcode[:2]]}.\nMensagem original: {primaria}"
+        if codigo_pg in _POR_CODIGO_PG:
+            traduzida = f"{_POR_CODIGO_PG[codigo_pg]}\nMensagem original: {primaria}"
+        elif len(codigo_pg) >= 2 and codigo_pg[:2] in _CLASSES_SQLSTATE:
+            traduzida = f"{_CLASSES_SQLSTATE[codigo_pg[:2]]}.\nMensagem original: {primaria}"
         else:
             traduzida = f"Erro ao executar consulta: {primaria}"
 
-    partes = [f"{traduzida} (código {pgcode})" if pgcode else traduzida]
+    partes = [f"{traduzida} (código {codigo_pg})" if codigo_pg else traduzida]
 
     if detalhe:
         partes.append(f"Detalhe: {_traduzir_detalhe(detalhe)}")
