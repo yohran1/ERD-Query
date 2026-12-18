@@ -51,11 +51,26 @@ Não precisa ativar o `.venv` para usar o projeto: os scripts chamam o Python de
 
 ## 2. Colocar o dump (uma vez)
 
-1. Copie o arquivo `.sql` para a pasta `dump\` do projeto. Exemplo: `dump\meu_banco.sql`.
-2. No arquivo `.env`, troque a linha:
-   `DUMP_ARQUIVO=COLOQUE_AQUI_O_NOME.sql` → `DUMP_ARQUIVO=meu_banco.sql` (só o nome, sem a pasta).
+1. Copie o arquivo `.sql` (texto, em **UTF-8**) para a pasta `dump\` do projeto. Exemplo: `dump\NOME_DO_ARQUIVO.sql`.
+2. No arquivo `.env` (na raiz do projeto), troque a linha:
+   `DUMP_ARQUIVO=COLOQUE_AQUI_O_NOME.sql` → `DUMP_ARQUIVO=NOME_DO_ARQUIVO.sql` (só o nome, sem a pasta `dump\`).
 
 Se o dump criar um banco com outro nome, ajuste `BANCO_CONSULTA` no `.env` com o nome que aparece no fim do log de restauração (ver seção de variáveis).
+
+### Como gerar o dump `.sql` a partir de outro container PostgreSQL (UTF-8)
+
+Execute o comando **na pasta raiz do projeto** (`cd CAMINHO\DO\PROJETO\consulta-externa`), substituindo o que está em **CAIXA ALTA**:
+
+- **Dump completo (estrutura + dados):**
+```powershell
+cmd /c "docker exec NOME_DO_CONTAINER_ORIGEM pg_dump -U USUARIO_ORIGEM -d NOME_DO_BANCO_ORIGEM --no-owner > dump\NOME_DO_ARQUIVO.sql"
+```
+- **Só estrutura (tabelas, PKs e FKs — bem rápido, ideal para testar o diagrama):**
+```powershell
+cmd /c "docker exec NOME_DO_CONTAINER_ORIGEM pg_dump -U USUARIO_ORIGEM -d NOME_DO_BANCO_ORIGEM --schema-only --no-owner > dump\NOME_DO_ARQUIVO.sql"
+```
+
+> **Importante:** no PowerShell 5.1 do Windows, **não use `>` direto sem `cmd /c`**, pois o PowerShell grava o arquivo em UTF-16 e o `psql` falha na restauração com erro de encoding.
 
 ## 3. Ligar
 
@@ -122,6 +137,37 @@ Host `localhost` · porta `5436` · banco `banco` · usuário `postgres` · senh
 
 ## Problemas comuns
 
+Todos os comandos abaixo devem ser executados **na pasta raiz do projeto** (`cd CAMINHO\DO\PROJETO\consulta-externa`). Substitua o que estiver em **CAIXA ALTA** pelos dados do seu ambiente.
+
+- **`ERROR: invalid byte sequence for encoding "UTF8": 0xff` (ou outros bytes inválidos)**: acontece quando o `.sql` foi gerado usando `>` direto no PowerShell 5.1 (que grava em UTF-16). Gere o dump de novo usando `cmd /c` (UTF-8 puro) e reimporte:
+  ```powershell
+  cmd /c "docker exec NOME_DO_CONTAINER_ORIGEM pg_dump -U USUARIO_ORIGEM -d NOME_DO_BANCO_ORIGEM --no-owner > dump\NOME_DO_ARQUIVO.sql"
+  docker compose down -v
+  docker compose up -d consulta-banco
+  docker compose logs -f consulta-banco
+  ```
+- **Restauração interrompida / container `Exited (255)` / PC ou VS Code travou no meio**: confira o status e o fim do log:
+  ```powershell
+  docker ps -a --filter name=^consulta-banco$
+  docker logs --tail 20 consulta-banco
+  ```
+  Se não tiver terminado com `RESTAURACAO CONCLUIDA`, o volume ficou pela metade. Limpe o volume e suba de novo (o Docker continua restaurando em segundo plano mesmo se você fechar o terminal):
+  ```powershell
+  docker compose down -v
+  docker compose up -d consulta-banco
+  ```
+- **Página mostra `0 tabelas` logo após subir o banco**: o dump ainda está sendo restaurado. Acompanhe com `docker compose logs -f consulta-banco` (ou `docker logs --tail 20 consulta-banco`), espere aparecer `RESTAURACAO CONCLUIDA` e `database system is ready to accept connections`, e clique em **Atualizar** na página.
+- **`ERROR: canceling autovacuum task` durante a restauração**: é normal durante cargas grandes enquanto o Postgres cria tabelas e índices. Se ao final aparecer `RESTAURACAO CONCLUIDA ... - 0 linha(s) ERROR no log`, a restauração foi 100% bem-sucedida.
+- **Aviso `Found orphan containers (NOME_CONTAINER_ANTIGO)`**: aparece se você renomeou o serviço no `docker-compose.yml`. Não atrapalha o uso; para remover o container antigo:
+  ```powershell
+  docker rm NOME_CONTAINER_ANTIGO
+  ```
+- **Consultas cortadas em 500 linhas ou 30 segundos**: edite o `.env` na raiz do projeto para liberar:
+  ```env
+  TIMEOUT_CONSULTA_MS=0
+  LIMITE_LINHAS=100000
+  ```
+  `TIMEOUT_CONSULTA_MS=0` desativa o limite de tempo; `LIMITE_LINHAS` precisa ser um número positivo (não use `0`). O `.env` é relido a cada consulta, sem precisar reiniciar a página. *(Atenção: dezenas de milhares de linhas deixam a grade do navegador lenta — para volumes muito grandes, use `WHERE`/`LIMIT` ou conecte via DBeaver/pgAdmin.)*
 - **"Container ... não está rodando"**: rode `docker compose up -d consulta-banco`.
 - **"dependências ausentes no .venv"** ou erro de `psycopg2`: rode `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`.
 - **Banco subiu vazio**: o log mostra `AVISO: dump nao encontrado`. Confira `DUMP_ARQUIVO` no `.env` e o arquivo em `dump\`; depois rode `docker compose down -v` e `docker compose up -d consulta-banco`.
