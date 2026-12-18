@@ -168,17 +168,17 @@
         {
           selector: "edge",
           style: {
-            width: 2,
+            width: 2.5,
             "curve-style": "bezier",
-            "line-color": "#6b7c93",
+            "line-color": "#8fa8c8",
             "target-arrow-shape": "triangle",
-            "target-arrow-color": "#6b7c93",
+            "target-arrow-color": "#8fa8c8",
             "source-arrow-shape": "tee",
             "source-arrow-color": "#6bcB77",
             label: "data(label)",
             "font-size": 9,
-            color: "#8b9bb4",
-            "text-background-color": "#0f1419",
+            color: "#b8c7dc",
+            "text-background-color": "#111824",
             "text-background-opacity": 0.85,
             "text-background-padding": 2,
             "text-rotation": "autorotate",
@@ -200,12 +200,13 @@
           style: {
             "line-color": "#f0c14b",
             "target-arrow-color": "#f0c14b",
-            width: 3,
+            width: 3.5,
           },
         },
       ],
       minZoom: 0.05,
       maxZoom: 2.5,
+      pixelRatio: 1,
     });
 
     if (typeof cy.nodeHtmlLabel === "function") {
@@ -757,6 +758,10 @@
     }).run();
 
     graph.fit(undefined, 40);
+    requestAnimationFrame(() => {
+      graph.resize();
+      graph.forceRender();
+    });
   }
 
   async function loadMetaAndSchemas(refresh) {
