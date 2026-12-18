@@ -470,10 +470,16 @@
     }
   });
 
+  const MAX_CELL_CHARS = 300;
+  const GRID_BATCH_SIZE = 200;
+
   function formatCell(v) {
     if (v === null || v === undefined) return '<span class="null">NULL</span>';
-    if (typeof v === "object") return escapeHtml(JSON.stringify(v));
-    return escapeHtml(v);
+    const raw = typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (raw.length > MAX_CELL_CHARS) {
+      return escapeHtml(raw.slice(0, MAX_CELL_CHARS)) + "…";
+    }
+    return escapeHtml(raw);
   }
 
   function tipoCurto(tipo) {
@@ -521,14 +527,59 @@
     const rotulo = n === 1 ? "linha retornada" : "linhas retornadas";
     el.sqlStatus.innerHTML = `<b>${n.toLocaleString("pt-BR")}</b> ${rotulo} · ${data.elapsed_ms} ms${aviso}`;
     const head = `<th class="th-rownum" title="Número da linha">#</th>` + data.columns.map(headerCell).join("");
+    el.sqlResult.onscroll = null;
     if (!data.rows.length) {
       el.sqlResult.innerHTML = `<table class="grid"><thead><tr>${head}</tr></thead></table><p class="muted">Nenhuma linha retornada.</p>`;
       return;
     }
-    const body = data.rows
-      .map((r, i) => `<tr><td class="rownum">${i + 1}</td>${r.map((v) => `<td>${formatCell(v)}</td>`).join("")}</tr>`)
-      .join("");
-    el.sqlResult.innerHTML = `<table class="grid"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+
+    el.sqlResult.innerHTML = `<table class="grid"><thead><tr>${head}</tr></thead><tbody></tbody></table><div class="grid-more"></div>`;
+    const tbody = el.sqlResult.querySelector("tbody");
+    const moreBox = el.sqlResult.querySelector(".grid-more");
+    let rendered = 0;
+
+    function buildRow(r, idx) {
+      const tr = document.createElement("tr");
+      let html = `<td class="rownum">${idx + 1}</td>`;
+      for (let j = 0; j < r.length; j++) {
+        html += `<td>${formatCell(r[j])}</td>`;
+      }
+      tr.innerHTML = html;
+      return tr;
+    }
+
+    function appendBatch() {
+      if (rendered >= data.rows.length) return;
+      const end = Math.min(rendered + GRID_BATCH_SIZE, data.rows.length);
+      const frag = document.createDocumentFragment();
+      for (let i = rendered; i < end; i++) {
+        frag.appendChild(buildRow(data.rows[i], i));
+      }
+      tbody.appendChild(frag);
+      rendered = end;
+      updateMore();
+    }
+
+    function updateMore() {
+      if (rendered >= data.rows.length) {
+        moreBox.innerHTML = "";
+        el.sqlResult.onscroll = null;
+        return;
+      }
+      const faltam = data.rows.length - rendered;
+      const prox = Math.min(GRID_BATCH_SIZE, faltam);
+      moreBox.innerHTML = `<span>Mostrando ${rendered.toLocaleString("pt-BR")} de ${data.rows.length.toLocaleString("pt-BR")} linhas</span><button type="button" class="grid-more-btn">Carregar mais (+${prox})</button>`;
+      moreBox.querySelector(".grid-more-btn").addEventListener("click", appendBatch);
+    }
+
+    el.sqlResult.onscroll = () => {
+      if (rendered >= data.rows.length) return;
+      if (el.sqlResult.scrollTop + el.sqlResult.clientHeight >= el.sqlResult.scrollHeight - 240) {
+        appendBatch();
+      }
+    };
+
+    appendBatch();
   }
 
   function renderError(message) {

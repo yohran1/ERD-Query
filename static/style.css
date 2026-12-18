@@ -460,6 +460,32 @@ table.grid td.rownum { z-index: 1; user-select: none; }
 table.grid th { z-index: 2; }
 #sql-status b { color: var(--text); }
 
+.grid-more {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.grid-more:empty { display: none; }
+
+.grid-more-btn {
+  background: var(--table-bg);
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.grid-more-btn:hover {
+  background: var(--table-header);
+  border-color: var(--accent);
+}
+
 #empty, #loading, #error {
   position: absolute;
   inset: 0;
