@@ -466,6 +466,34 @@ table.grid tr td.rownum {
 table.grid th.th-rownum { z-index: 3; }
 table.grid td.rownum { z-index: 1; user-select: none; }
 table.grid th { z-index: 2; }
+
+/* Colunas redimensionáveis: larguras ficam nos <col> depois do primeiro lote. */
+table.grid.grade-fixa { table-layout: fixed; }
+table.grid.grade-fixa th,
+table.grid.grade-fixa td { max-width: none; }
+
+table.grid th .redimensionador {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 4;
+}
+
+table.grid th .redimensionador:hover,
+table.grid th .redimensionador.ativo {
+  background: var(--accent);
+  opacity: 0.7;
+}
+
+body.redimensionando-coluna,
+body.redimensionando-coluna * {
+  cursor: col-resize !important;
+  user-select: none;
+}
 #sql-status b { color: var(--text); }
 
 .grid-more {

@@ -16,14 +16,14 @@ import re
 from typing import Any
 
 # Caracteres de controle ilegais no XML do Excel (openpyxl rejeita se não remover).
-_ILLEGAL_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_XML_ILEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 # Limite de caracteres por célula no Excel.
 _MAX_CELULA = 32767
 
 
 def _limpar_texto(s: str) -> str:
-    return _ILLEGAL_XML.sub("", s)[:_MAX_CELULA]
+    return _XML_ILEGAL.sub("", s)[:_MAX_CELULA]
 
 
 def _valor_celula(v: Any) -> tuple[Any, str | None]:
@@ -68,17 +68,17 @@ def _nomes_unicos(nomes: list[str]) -> list[str]:
     return saida
 
 
-def gerar_xlsx(columns: list[Any], rows: list[list[Any]], nome_aba: str = "Consulta") -> bytes:
+def gerar_xlsx(colunas: list[Any], linhas: list[list[Any]], nome_aba: str = "Consulta") -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.table import Table, TableStyleInfo
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = (nome_aba or "Consulta")[:31]
+    pasta = Workbook()
+    planilha = pasta.active
+    planilha.title = (nome_aba or "Consulta")[:31]
 
-    nomes = [c["name"] if isinstance(c, dict) else str(c) for c in columns]
+    nomes = [c["name"] if isinstance(c, dict) else str(c) for c in colunas]
     if not nomes:
         raise ValueError("Não há colunas para exportar.")
     cabecalho = _nomes_unicos(["#"] + [_limpar_texto(n) for n in nomes])
@@ -89,46 +89,46 @@ def gerar_xlsx(columns: list[Any], rows: list[list[Any]], nome_aba: str = "Consu
 
     larguras = [len(n) for n in cabecalho]
 
-    ws.append(cabecalho)
-    for idx, linha in enumerate(rows, start=1):
+    planilha.append(cabecalho)
+    for idx, linha in enumerate(linhas, start=1):
         valores: list[Any] = [idx]
         formatos: list[str | None] = [None]
-        for col_idx in range(len(nomes)):
-            bruto = linha[col_idx] if col_idx < len(linha) else None
-            val, num_fmt = _valor_celula(bruto)
-            valores.append(val)
-            formatos.append(num_fmt)
-            if val is not None:
-                texto = str(val)
+        for idx_col in range(len(nomes)):
+            bruto = linha[idx_col] if idx_col < len(linha) else None
+            valor, fmt_num = _valor_celula(bruto)
+            valores.append(valor)
+            formatos.append(fmt_num)
+            if valor is not None:
+                texto = str(valor)
                 tam = max(len(p) for p in texto.splitlines()) if "\n" in texto else len(texto)
-                if tam > larguras[col_idx + 1]:
-                    larguras[col_idx + 1] = tam
-        ws.append(valores)
-        excel_row = idx + 1
-        celula_num = ws.cell(row=excel_row, column=1)
+                if tam > larguras[idx_col + 1]:
+                    larguras[idx_col + 1] = tam
+        planilha.append(valores)
+        linha_excel = idx + 1
+        celula_num = planilha.cell(row=linha_excel, column=1)
         celula_num.alignment = alinhar_num
         celula_num.font = fonte_num
-        for col_idx, fmt in enumerate(formatos[1:], start=2):
-            if fmt:
-                c = ws.cell(row=excel_row, column=col_idx)
-                c.number_format = fmt
+        for idx_col, formato in enumerate(formatos[1:], start=2):
+            if formato:
+                c = planilha.cell(row=linha_excel, column=idx_col)
+                c.number_format = formato
                 c.alignment = alinhar_txt
 
-    ws.column_dimensions["A"].width = max(7, len(str(len(rows))) + 3)
-    for col_idx, max_len in enumerate(larguras[1:], start=2):
-        ws.column_dimensions[get_column_letter(col_idx)].width = max(12, min(max_len + 4, 60))
+    planilha.column_dimensions["A"].width = max(7, len(str(len(linhas))) + 3)
+    for idx_col, tam_max in enumerate(larguras[1:], start=2):
+        planilha.column_dimensions[get_column_letter(idx_col)].width = max(12, min(tam_max + 4, 60))
 
-    ws.freeze_panes = "B2"
+    planilha.freeze_panes = "B2"
     ultima_col = get_column_letter(len(cabecalho))
-    if rows:
-        tabela = Table(displayName="Consulta", ref=f"A1:{ultima_col}{len(rows) + 1}")
+    if linhas:
+        tabela = Table(displayName="Consulta", ref=f"A1:{ultima_col}{len(linhas) + 1}")
         tabela.tableStyleInfo = TableStyleInfo(
             name="TableStyleMedium2", showRowStripes=True, showColumnStripes=False
         )
-        ws.add_table(tabela)
+        planilha.add_table(tabela)
     else:
-        ws.auto_filter.ref = f"A1:{ultima_col}1"
+        planilha.auto_filter.ref = f"A1:{ultima_col}1"
 
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    memoria = io.BytesIO()
+    pasta.save(memoria)
+    return memoria.getvalue()

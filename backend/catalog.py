@@ -10,9 +10,9 @@ import subprocess
 import time
 from typing import Any
 
-from config import load_env
+from config import carregar_env
 
-CACHE_TTL_SEC = 60
+VALIDADE_CACHE_SEG = 60
 
 FILTRO = (
     "n.nspname NOT IN ('pg_catalog','information_schema','pg_toast') "
@@ -73,8 +73,8 @@ SELECT coalesce(json_agg(x ORDER BY x.schema, x.tabela, x.nome), '[]') FROM (
 _cache: dict[str, Any] = {"raw": None, "fetched_at": 0.0, "db": None, "meta": None}
 
 
-def load_db_config() -> dict[str, str]:
-    env = load_env()
+def carregar_config_banco() -> dict[str, str]:
+    env = carregar_env()
     return {
         "host": "localhost",
         "port": env["BANCO_PORTA"],
@@ -84,133 +84,133 @@ def load_db_config() -> dict[str, str]:
     }
 
 
-def _psql(database: str, sql: str, timeout_ms: int | None = None) -> str:
-    env = load_env()
-    pgoptions = "-c default_transaction_read_only=on"
-    if timeout_ms:
-        pgoptions += f" -c statement_timeout={int(timeout_ms)}"
-    cmd = [
+def _psql(banco: str, sql: str, tempo_limite_ms: int | None = None) -> str:
+    env = carregar_env()
+    opcoes_pg = "-c default_transaction_read_only=on"
+    if tempo_limite_ms:
+        opcoes_pg += f" -c statement_timeout={int(tempo_limite_ms)}"
+    comando = [
         "docker", "exec",
-        "-e", f"PGOPTIONS={pgoptions}",
+        "-e", f"PGOPTIONS={opcoes_pg}",
         env["CONTAINER"],
-        "psql", "-U", env["POSTGRES_USER"], "-d", database,
+        "psql", "-U", env["POSTGRES_USER"], "-d", banco,
         "-At", "-q", "-v", "ON_ERROR_STOP=1", "-c", sql,
     ]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
-    except FileNotFoundError as exc:
-        raise RuntimeError("Docker não encontrado no PATH.") from exc
-    if res.returncode != 0:
-        err = (res.stderr or res.stdout or "erro psql").strip()
-        if "No such container" in err or "is not running" in err:
-            err = (f"Container {env['CONTAINER']} não está rodando. "
+        processo = subprocess.run(comando, capture_output=True, text=True, encoding="utf-8")
+    except FileNotFoundError as excecao:
+        raise RuntimeError("Docker não encontrado no PATH.") from excecao
+    if processo.returncode != 0:
+        erro = (processo.stderr or processo.stdout or "erro psql").strip()
+        if "No such container" in erro or "is not running" in erro:
+            erro = (f"Container {env['CONTAINER']} não está rodando. "
                    "Rode: docker compose up -d consulta-banco")
-        raise RuntimeError(err)
-    return res.stdout.strip()
+        raise RuntimeError(erro)
+    return processo.stdout.strip()
 
 
-def _q_json(database: str, sql: str) -> Any:
-    out = _psql(database, sql)
-    if not out:
+def _consultar_json(banco: str, sql: str) -> Any:
+    saida = _psql(banco, sql)
+    if not saida:
         return []
-    return json.loads(out)
+    return json.loads(saida)
 
 
-def invalidate_cache() -> None:
+def invalidar_cache() -> None:
     _cache["raw"] = None
     _cache["fetched_at"] = 0.0
     _cache["db"] = None
     _cache["meta"] = None
 
 
-def _fetch_raw(force: bool = False) -> dict[str, Any]:
-    cfg = load_db_config()
-    now = time.time()
+def _ler_catalogo_bruto(forcar: bool = False) -> dict[str, Any]:
+    conf = carregar_config_banco()
+    agora = time.time()
     if (
-        not force
+        not forcar
         and _cache["raw"] is not None
-        and _cache["db"] == cfg["database"]
-        and (now - _cache["fetched_at"]) < CACHE_TTL_SEC
+        and _cache["db"] == conf["database"]
+        and (agora - _cache["fetched_at"]) < VALIDADE_CACHE_SEG
     ):
         return _cache["raw"]
 
-    database = cfg["database"]
-    ro = _psql(database, "SHOW default_transaction_read_only;")
-    if ro != "on":
+    banco = conf["database"]
+    somente_leitura = _psql(banco, "SHOW default_transaction_read_only;")
+    if somente_leitura != "on":
         raise RuntimeError("sessão Postgres não está em modo somente leitura")
 
-    esquemas = _q_json(database, SQL_ESQUEMAS)
-    tabelas = _q_json(database, SQL_TABELAS)
-    colunas = _q_json(database, SQL_COLUNAS)
-    restricoes = _q_json(database, SQL_RESTRICOES)
+    esquemas = _consultar_json(banco, SQL_ESQUEMAS)
+    tabelas = _consultar_json(banco, SQL_TABELAS)
+    colunas = _consultar_json(banco, SQL_COLUNAS)
+    restricoes = _consultar_json(banco, SQL_RESTRICOES)
 
-    raw = {
-        "config": cfg,
+    bruto = {
+        "config": conf,
         "esquemas": esquemas,
         "tabelas": tabelas,
         "colunas": colunas,
         "restricoes": restricoes,
         "fetched_at": time.strftime("%d/%m/%Y - %H:%M:%S"),
     }
-    _cache["raw"] = raw
-    _cache["fetched_at"] = now
-    _cache["db"] = database
+    _cache["raw"] = bruto
+    _cache["fetched_at"] = agora
+    _cache["db"] = banco
     _cache["meta"] = {
-        "database": cfg["database"],
-        "host": cfg["host"],
-        "port": cfg["port"],
-        "user": cfg["user"],
-        "container": cfg["container"],
-        "fetched_at": raw["fetched_at"],
+        "database": conf["database"],
+        "host": conf["host"],
+        "port": conf["port"],
+        "user": conf["user"],
+        "container": conf["container"],
+        "fetched_at": bruto["fetched_at"],
         "schema_count": len(esquemas),
         "table_count": len(tabelas),
-        "cache_ttl_sec": CACHE_TTL_SEC,
+        "cache_ttl_sec": VALIDADE_CACHE_SEG,
     }
-    return raw
+    return bruto
 
 
-def get_meta(force: bool = False) -> dict[str, Any]:
-    _fetch_raw(force=force)
+def obter_meta(forcar: bool = False) -> dict[str, Any]:
+    _ler_catalogo_bruto(forcar=forcar)
     return dict(_cache["meta"] or {})
 
 
-def list_schemas(force: bool = False) -> list[dict[str, Any]]:
-    raw = _fetch_raw(force=force)
-    counts: dict[str, int] = {}
-    for t in raw["tabelas"]:
-        counts[t["schema"]] = counts.get(t["schema"], 0) + 1
+def listar_esquemas(forcar: bool = False) -> list[dict[str, Any]]:
+    bruto = _ler_catalogo_bruto(forcar=forcar)
+    contagens: dict[str, int] = {}
+    for t in bruto["tabelas"]:
+        contagens[t["schema"]] = contagens.get(t["schema"], 0) + 1
     return [
-        {"name": s, "table_count": counts.get(s, 0)}
-        for s in raw["esquemas"]
+        {"name": s, "table_count": contagens.get(s, 0)}
+        for s in bruto["esquemas"]
     ]
 
 
-def _build_schema_payload(raw: dict[str, Any], schema_filter: set[str] | None) -> dict[str, Any]:
+def _montar_resposta_esquema(bruto: dict[str, Any], filtro_esquemas: set[str] | None) -> dict[str, Any]:
     por_tab: dict[str, dict[str, Any]] = {}
-    for t in raw["tabelas"]:
-        if schema_filter and t["schema"] not in schema_filter:
+    for t in bruto["tabelas"]:
+        if filtro_esquemas and t["schema"] not in filtro_esquemas:
             continue
-        key = f"{t['schema']}.{t['tabela']}"
-        por_tab[key] = {
-            "id": key,
+        chave = f"{t['schema']}.{t['tabela']}"
+        por_tab[chave] = {
+            "id": chave,
             "schema": t["schema"],
             "name": t["tabela"],
             "columns": [],
             "pk": [],
         }
 
-    pk_sets: dict[str, set[str]] = {k: set() for k in por_tab}
-    fk_map: dict[str, list[dict[str, Any]]] = {k: [] for k in por_tab}
+    conjuntos_pk: dict[str, set[str]] = {k: set() for k in por_tab}
+    mapa_fk: dict[str, list[dict[str, Any]]] = {k: [] for k in por_tab}
 
-    for r in raw["restricoes"]:
-        key = f"{r['schema']}.{r['tabela']}"
-        if key not in por_tab:
+    for r in bruto["restricoes"]:
+        chave = f"{r['schema']}.{r['tabela']}"
+        if chave not in por_tab:
             continue
         if r["tipo"] == "p":
-            por_tab[key]["pk"] = list(r["colunas"] or [])
-            pk_sets[key] = set(r["colunas"] or [])
+            por_tab[chave]["pk"] = list(r["colunas"] or [])
+            conjuntos_pk[chave] = set(r["colunas"] or [])
         elif r["tipo"] == "f":
-            fk_map[key].append({
+            mapa_fk[chave].append({
                 "name": r["nome"],
                 "columns": list(r["colunas"] or []),
                 "ref_schema": r["ref_schema"],
@@ -218,79 +218,79 @@ def _build_schema_payload(raw: dict[str, Any], schema_filter: set[str] | None) -
                 "ref_columns": list(r["ref_colunas"] or []),
             })
 
-    col_nullable: dict[tuple[str, str], bool] = {}
-    for c in raw["colunas"]:
-        key = f"{c['schema']}.{c['tabela']}"
-        if key not in por_tab:
+    col_anulavel: dict[tuple[str, str], bool] = {}
+    for c in bruto["colunas"]:
+        chave = f"{c['schema']}.{c['tabela']}"
+        if chave not in por_tab:
             continue
-        col_name = c["coluna"]
-        nullable = bool(c["nulo"])
-        col_nullable[(key, col_name)] = nullable
-        fk_info = None
-        for fk in fk_map[key]:
-            if col_name in fk["columns"]:
-                idx = fk["columns"].index(col_name)
-                ref_col = fk["ref_columns"][idx] if idx < len(fk["ref_columns"]) else None
-                fk_info = {
+        nome_col = c["coluna"]
+        anulavel = bool(c["nulo"])
+        col_anulavel[(chave, nome_col)] = anulavel
+        info_fk = None
+        for fk in mapa_fk[chave]:
+            if nome_col in fk["columns"]:
+                idx = fk["columns"].index(nome_col)
+                col_ref = fk["ref_columns"][idx] if idx < len(fk["ref_columns"]) else None
+                info_fk = {
                     "constraint": fk["name"],
                     "ref_table": f"{fk['ref_schema']}.{fk['ref_table']}",
-                    "ref_column": ref_col,
+                    "ref_column": col_ref,
                 }
                 break
-        por_tab[key]["columns"].append({
-            "name": col_name,
+        por_tab[chave]["columns"].append({
+            "name": nome_col,
             "type": c["tipo"],
-            "nullable": nullable,
-            "pk": col_name in pk_sets[key],
-            "fk": fk_info,
+            "nullable": anulavel,
+            "pk": nome_col in conjuntos_pk[chave],
+            "fk": info_fk,
         })
 
-    relationships = []
-    for key, fks in fk_map.items():
-        table = por_tab[key]
+    relacionamentos = []
+    for chave, fks in mapa_fk.items():
+        tabela = por_tab[chave]
         for fk in fks:
-            ref_id = f"{fk['ref_schema']}.{fk['ref_table']}"
-            # Só inclui edge se a tabela referenciada também está no filtro
-            # (ou se não há filtro — mas ref pode estar fora; ainda mostramos se ambas existem)
-            if ref_id not in por_tab:
+            id_ref = f"{fk['ref_schema']}.{fk['ref_table']}"
+            # Só inclui a aresta se a tabela referenciada também está no filtro
+            # (sem filtro, mostra sempre que as duas tabelas existem no recorte)
+            if id_ref not in por_tab:
                 continue
-            any_nullable = any(
-                col_nullable.get((key, col), True) for col in fk["columns"]
+            algum_nulo = any(
+                col_anulavel.get((chave, col), True) for col in fk["columns"]
             )
-            from_card = "zero_or_many" if any_nullable else "one_or_many"
-            relationships.append({
-                "id": f"{key}__{fk['name']}",
+            card_origem = "zero_or_many" if algum_nulo else "one_or_many"
+            relacionamentos.append({
+                "id": f"{chave}__{fk['name']}",
                 "name": fk["name"],
-                "from_table": key,
+                "from_table": chave,
                 "from_columns": fk["columns"],
-                "to_table": ref_id,
+                "to_table": id_ref,
                 "to_columns": fk["ref_columns"],
-                "from_cardinality": from_card,
+                "from_cardinality": card_origem,
                 "to_cardinality": "one_and_only_one",
             })
 
-    schemas_out: dict[str, list[dict[str, Any]]] = {}
-    for table in sorted(por_tab.values(), key=lambda x: (x["schema"], x["name"])):
-        schemas_out.setdefault(table["schema"], []).append(table)
+    esquemas_saida: dict[str, list[dict[str, Any]]] = {}
+    for tabela in sorted(por_tab.values(), key=lambda x: (x["schema"], x["name"])):
+        esquemas_saida.setdefault(tabela["schema"], []).append(tabela)
 
     return {
-        "database": raw["config"]["database"],
-        "fetched_at": raw["fetched_at"],
-        "schemas": schemas_out,
+        "database": bruto["config"]["database"],
+        "fetched_at": bruto["fetched_at"],
+        "schemas": esquemas_saida,
         "tables": list(por_tab.values()),
-        "relationships": relationships,
+        "relationships": relacionamentos,
     }
 
 
-def get_schema(schemas: list[str] | None = None, force: bool = False) -> dict[str, Any]:
-    raw = _fetch_raw(force=force)
-    schema_filter = set(schemas) if schemas else None
-    if schema_filter is not None and not schema_filter:
+def obter_esquema(esquemas: list[str] | None = None, forcar: bool = False) -> dict[str, Any]:
+    bruto = _ler_catalogo_bruto(forcar=forcar)
+    filtro_esquemas = set(esquemas) if esquemas else None
+    if filtro_esquemas is not None and not filtro_esquemas:
         return {
-            "database": raw["config"]["database"],
-            "fetched_at": raw["fetched_at"],
+            "database": bruto["config"]["database"],
+            "fetched_at": bruto["fetched_at"],
             "schemas": {},
             "tables": [],
             "relationships": [],
         }
-    return _build_schema_payload(raw, schema_filter)
+    return _montar_resposta_esquema(bruto, filtro_esquemas)

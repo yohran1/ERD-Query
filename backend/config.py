@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-ENV_FILE = ROOT / ".env"
+RAIZ = Path(__file__).resolve().parents[1]
+ARQUIVO_ENV = RAIZ / ".env"
 
 PADROES = {
     "POSTGRES_DB": "banco",
@@ -19,11 +19,11 @@ PADROES = {
 }
 
 
-def load_env() -> dict[str, str]:
+def carregar_env() -> dict[str, str]:
     """Relido a cada chamada: trocar o .env vale no próximo Atualizar, sem reiniciar."""
     valores = dict(PADROES)
-    if ENV_FILE.is_file():
-        for linha in ENV_FILE.read_text(encoding="utf-8", errors="replace").splitlines():
+    if ARQUIVO_ENV.is_file():
+        for linha in ARQUIVO_ENV.read_text(encoding="utf-8", errors="replace").splitlines():
             linha = linha.strip()
             if not linha or linha.startswith("#") or "=" not in linha:
                 continue
