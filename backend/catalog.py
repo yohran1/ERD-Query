@@ -45,8 +45,18 @@ SELECT coalesce(json_agg(x ORDER BY x.schema, x.tabela, x.ordem), '[]') FROM (
   FROM pg_attribute a
   JOIN pg_class c ON c.oid = a.attrelid
   JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE c.relkind IN ('r','p') AND a.attnum > 0 AND NOT a.attisdropped AND {FILTRO}
+  WHERE c.relkind IN ('r','p','v','m') AND a.attnum > 0 AND NOT a.attisdropped AND {FILTRO}
 ) x;
+"""
+
+# Views ('v') e views materializadas ('m'); o oid serve para ler a definição sob demanda.
+SQL_VIEWS = f"""
+SELECT coalesce(json_agg(v ORDER BY v.schema, v.nome), '[]') FROM (
+  SELECT n.nspname AS schema, c.relname AS nome, c.relkind AS tipo, c.oid::bigint AS oid
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('v','m') AND {FILTRO}
+) v;
 """
 
 SQL_RESTRICOES = f"""
@@ -225,8 +235,9 @@ def _ler_catalogo_bruto(forcar: bool = False) -> dict[str, Any]:
 
     banco = conf["database"]
     if nuvem.ativa():
-        somente_leitura, esquemas, tabelas, colunas, restricoes = _consultar_remoto([
+        somente_leitura, esquemas, tabelas, colunas, restricoes, views = _consultar_remoto([
             "SHOW default_transaction_read_only;", SQL_ESQUEMAS, SQL_TABELAS, SQL_COLUNAS, SQL_RESTRICOES,
+            SQL_VIEWS,
         ])
         if somente_leitura != "on":
             raise RuntimeError("sessão Postgres não está em modo somente leitura")
@@ -239,6 +250,7 @@ def _ler_catalogo_bruto(forcar: bool = False) -> dict[str, Any]:
         tabelas = _consultar_json(banco, SQL_TABELAS)
         colunas = _consultar_json(banco, SQL_COLUNAS)
         restricoes = _consultar_json(banco, SQL_RESTRICOES)
+        views = _consultar_json(banco, SQL_VIEWS)
 
     bruto = {
         "config": conf,
@@ -246,6 +258,7 @@ def _ler_catalogo_bruto(forcar: bool = False) -> dict[str, Any]:
         "tabelas": tabelas,
         "colunas": colunas,
         "restricoes": restricoes,
+        "views": views,
         "fetched_at": time.strftime("%d/%m/%Y - %H:%M:%S"),
     }
     _cache["raw"] = bruto
@@ -275,10 +288,57 @@ def listar_esquemas(forcar: bool = False) -> list[dict[str, Any]]:
     contagens: dict[str, int] = {}
     for t in bruto["tabelas"]:
         contagens[t["schema"]] = contagens.get(t["schema"], 0) + 1
+    contagens_views: dict[tuple[str, str], int] = {}
+    for v in bruto.get("views") or []:
+        chave = (v["schema"], v["tipo"])
+        contagens_views[chave] = contagens_views.get(chave, 0) + 1
     return [
-        {"name": s, "table_count": contagens.get(s, 0)}
+        {
+            "name": s,
+            "table_count": contagens.get(s, 0),
+            "view_count": contagens_views.get((s, "v"), 0),
+            "matview_count": contagens_views.get((s, "m"), 0),
+        }
         for s in bruto["esquemas"]
     ]
+
+
+def obter_objeto(esquema: str, nome: str) -> dict[str, Any]:
+    """Tabela, view ou view materializada: tipo, colunas e (para views) a definição SQL."""
+    bruto = _ler_catalogo_bruto()
+    tipo = None
+    oid = None
+    if any(t["schema"] == esquema and t["tabela"] == nome for t in bruto["tabelas"]):
+        tipo = "tabela"
+    else:
+        view = next((v for v in bruto.get("views") or [] if v["schema"] == esquema and v["nome"] == nome), None)
+        if view:
+            tipo = "view" if view["tipo"] == "v" else "view_materializada"
+            oid = int(view["oid"])
+    if not tipo:
+        raise ValueError(f"Objeto não encontrado no catálogo: {esquema}.{nome}")
+    colunas = [
+        {"name": c["coluna"], "type": c["tipo"], "nullable": bool(c["nulo"])}
+        for c in bruto["colunas"]
+        if c["schema"] == esquema and c["tabela"] == nome
+    ]
+    definicao = None
+    if oid is not None:
+        sql = f"SELECT pg_get_viewdef({oid}::oid, true);"
+        if nuvem.ativa():
+            definicao = _consultar_remoto([sql])[0]
+        else:
+            definicao = _psql(bruto["config"]["database"], sql)
+        if not isinstance(definicao, str):
+            definicao = None
+    return {
+        "id": f"{esquema}.{nome}",
+        "schema": esquema,
+        "name": nome,
+        "tipo": tipo,
+        "columns": colunas,
+        "definicao": definicao,
+    }
 
 
 def _montar_resposta_esquema(bruto: dict[str, Any], filtro_esquemas: set[str] | None) -> dict[str, Any]:

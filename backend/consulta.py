@@ -202,7 +202,9 @@ def pre_visualizar_tabela(tabela_id: str, limite: int | None = None) -> dict[str
     if "." not in tabela_id:
         raise ValueError("Informe a tabela como esquema.nome")
     esquema, nome = tabela_id.split(".", 1)
-    existentes = {(t["schema"], t["tabela"]) for t in _ler_catalogo_bruto()["tabelas"]}
+    bruto = _ler_catalogo_bruto()
+    existentes = {(t["schema"], t["tabela"]) for t in bruto["tabelas"]}
+    existentes.update((v["schema"], v["nome"]) for v in bruto.get("views") or [])
     if (esquema, nome) not in existentes:
         raise ValueError(f"Tabela não encontrada no catálogo: {tabela_id}")
     sql = f"SELECT * FROM {_citar_identificador(esquema)}.{_citar_identificador(nome)} LIMIT {limite}"
@@ -212,13 +214,23 @@ def pre_visualizar_tabela(tabela_id: str, limite: int | None = None) -> dict[str
 
 
 def obter_autocomplete(forcar: bool = False) -> dict[str, dict[str, list[list[str]]]]:
-    """{esquema: {tabela: [[coluna, tipo], ...]}} a partir do catálogo em cache."""
+    """{esquema: {tabela_ou_view: [[coluna, tipo], ...]}} a partir do catálogo em cache."""
     bruto = _ler_catalogo_bruto(forcar=forcar)
     mapa: dict[str, dict[str, list[list[str]]]] = {s: {} for s in bruto["esquemas"]}
     for t in bruto["tabelas"]:
         mapa.setdefault(t["schema"], {})[t["tabela"]] = []
+    for v in bruto.get("views") or []:
+        mapa.setdefault(v["schema"], {})[v["nome"]] = []
     for c in bruto["colunas"]:
         tabelas = mapa.get(c["schema"], {})
         if c["tabela"] in tabelas:
             tabelas[c["tabela"]].append([c["coluna"], c["tipo"]])
     return mapa
+
+
+def obter_tipos_objetos() -> dict[str, dict[str, str]]:
+    """{esquema: {nome: "v" | "m"}} das views; o que não está aqui é tabela."""
+    tipos: dict[str, dict[str, str]] = {}
+    for v in _ler_catalogo_bruto().get("views") or []:
+        tipos.setdefault(v["schema"], {})[v["nome"]] = v["tipo"]
+    return tipos

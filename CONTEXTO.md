@@ -9,7 +9,7 @@ dump. Tudo roda na máquina do usuário.
 navegador (static/)  --HTTP-->  backend/server.py (127.0.0.1:WEB_PORTA, padrão 5056)
                                    |-- catálogo (diagrama/autocomplete): docker exec <CONTAINER> psql (read only)
                                    |-- consulta SQL / Ver dados: psycopg2 -> localhost:BANCO_PORTA (padrão 5436)
-                                   |-- Consulta Nuvem (opcional): psycopg2 -> PostgreSQL externo do nuvem.env
+                                   |-- Consulta Nuvem (opcional): psycopg2 -> PostgreSQL externo salvo no nuvem.json
                                    |     (catálogo read only; a tela inteira troca para ele)
                                    |-- Exportar Excel: openpyxl
 container Docker <CONTAINER> (postgres:17, docker-compose.yml)
@@ -29,8 +29,9 @@ container Docker <CONTAINER> (postgres:17, docker-compose.yml)
 | `requirements.txt` | `psycopg2-binary`, `openpyxl` | `.venv` |
 | `README.md` | Manual do usuário | — |
 | `AGENTS.md` | Regras para IA | — |
-| `nuvem.env` (não versionado, criado pelo botão Salvar da Consulta Nuvem) | Conexão do PostgreSQL externo, com senha (`NUVEM_HOST`, `NUVEM_PORTA`, `NUVEM_BANCO`, `NUVEM_USUARIO`, `NUVEM_SENHA`, `NUVEM_SSLMODE`) | `backend/nuvem.py` |
-| `.gitignore` | Exclui `.env`, `nuvem.env`, `.venv/`, dumps, logs, `info.txt` | — |
+| `nuvem.json` (não versionado, criado pelo botão Salvar da Consulta Nuvem) | Conexões salvas do PostgreSQL externo, com senha, e a última usada (reaberta ao iniciar) | `backend/nuvem.py` |
+| `nuvem.env` (formato antigo, não versionado) | Se existir sem `nuvem.json`, vira a primeira conexão dele; fica intacto | `backend/nuvem.py` |
+| `.gitignore` | Exclui `.env`, `nuvem.env`, `nuvem.json`, `.venv/`, dumps, logs, `info.txt` | — |
 | `info.txt` | Anotações locais do usuário (ignorado) | não alterar |
 
 ## Pastas

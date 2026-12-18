@@ -123,25 +123,42 @@ Troque `DUMP_ARQUIVO` no `.env` e rode `docker compose up -d consulta-banco`.
 
 ## 6. Consulta Nuvem (PostgreSQL externo)
 
-1. Clique em **Consulta Nuvem** (ao lado da busca "Ir para tabela…") e preencha Host, Porta, Banco,
-   Usuário, Senha e SSL (para AWS RDS use `require`).
-2. Clique em **Testar conexão**. Deu certo? Clique em **Salvar** (ele testa de novo antes de gravar).
-   Os dados ficam no arquivo `nuvem.env` na raiz do projeto, que está no `.gitignore` e **nunca deve
-   ser compartilhado** (tem a senha). A senha não volta para a página: para manter a salva, deixe o
-   campo em branco.
-3. Aparece o botão **Abrir banco nuvem** ao lado de **Montar diagrama**. Ao clicar, a página pergunta
-   se você quer abrir o banco da nuvem ou continuar no local. Confirmando, a tela inteira (esquemas,
-   diagrama, busca, autocomplete, Consulta SQL e Detalhe) passa a usar o banco da nuvem, e o selo no topo
-   mostra `Nuvem: banco@host`.
-4. Para voltar, clique de novo em **Abrir banco nuvem** e confirme **Voltar ao banco local**.
+1. Clique em **Abrir banco nuvem** (ao lado de **Montar diagrama**). Abre um painel com **Banco local**,
+   as **conexões salvas** (com Editar e Excluir) e **+ Adicionar nova conexão**.
+2. Em **+ Adicionar nova conexão** (ou em **Consulta Nuvem**, ao lado da busca, quando ainda não há
+   conexão salva) preencha **Nome da conexão** (opcional; em branco vira `banco@host`), Host, Porta,
+   Banco, Usuário, Senha e SSL (para AWS RDS use `require`).
+3. Clique em **Testar conexão**. Deu certo? Clique em **Salvar** (ele testa de novo antes de gravar).
+   As conexões ficam no arquivo `nuvem.json` na raiz do projeto, que está no `.gitignore` e **nunca deve
+   ser compartilhado** (tem as senhas). A senha não volta para a página: ao editar, deixe o campo em
+   branco para manter a salva.
+4. Clique numa conexão do painel e confirme: a tela inteira (esquemas, diagrama, busca, autocomplete,
+   Consulta SQL e Detalhe) passa a usar aquele banco, e o selo no topo mostra `Nuvem: <nome>`.
+   Para voltar, abra o painel e clique em **Banco local**.
 
+- **Ao iniciar (`start-consulta`), a página reabre a última conexão usada.** Se ela não responder, abre
+  no banco local e mostra um aviso no topo uma única vez.
+- Quem já tinha um `nuvem.env` (formato antigo) não perde nada: ele vira a primeira conexão do
+  `nuvem.json` e continua na pasta como cópia.
 - O diagrama e o autocomplete leem o banco da nuvem em modo somente leitura.
 - A aba Consulta SQL começa em somente consultas também na nuvem. **Ativar escrita** (só com
   `PERMITIR_ESCRITA=true`) avisa que é o banco real; a escrita desliga a cada troca de banco.
-- Para alterar a conexão salva, volte antes ao banco local.
+- A conexão em uso não pode ser editada nem excluída; volte antes ao banco local.
 - "Tempo esgotado" no teste geralmente significa que o seu IP não está liberado no firewall/grupo de
   segurança do banco.
-- Ao reiniciar a página (`start-consulta`), ela volta ao banco local.
+
+## 7. Busca, pastas e views
+
+- A busca **Ir para tabela…** mostra todas as tabelas, sem corte: desenha 100 por vez e carrega mais ao
+  rolar ou ao descer com as setas. Com 2 letras ou mais ela procura o nome em todos os esquemas;
+  `esquema.` lista tudo daquele esquema. Cada item mostra o tipo: `tabela`, `view` ou `view mat.`.
+- Na barra **ESQUEMAS**, o botão **▸** ao lado de cada esquema abre as pastas **Tabelas**, **Views** e
+  **Views materializadas**. Cada pasta mostra 100 por vez (**Mostrar mais** para o restante).
+- Clicar numa view mostra o tipo, as colunas e a **Definição SQL**, com **Ver dados** (primeiras 100
+  linhas) e **Usar na consulta** (escreve `SELECT * FROM esquema.view LIMIT 100;` no editor, sem apagar
+  o que já está lá).
+- **View**: consulta salva no banco, não guarda dados; use como uma tabela no `FROM`.
+  **View materializada**: guarda o resultado; só atualiza com `REFRESH MATERIALIZED VIEW`.
 
 ## Variáveis (`.env`)
 
@@ -214,7 +231,7 @@ logs/               log da restauração
 docker-compose.yml  serviço do banco
 requirements.txt    dependências Python
 .env.example        modelo de configuração
-nuvem.env           conexão da Consulta Nuvem (criado pelo botão Salvar; não versionado)
+nuvem.json          conexões da Consulta Nuvem (criado pelo botão Salvar; não versionado)
 AGENTS.md           regras para IA/assistentes antes de alterar o código
 CONTEXTO.md         contexto de cada pasta (existe um em cada subpasta)
 ```

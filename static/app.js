@@ -44,6 +44,8 @@
     seloConexao: document.getElementById("selo-conexao"),
     btnNuvem: document.getElementById("btn-nuvem"),
     btnAbrirNuvem: document.getElementById("btn-abrir-nuvem"),
+    painelConexoes: document.getElementById("painel-conexoes"),
+    tituloModalNuvem: document.getElementById("modal-nuvem-titulo"),
     btnEscrita: document.getElementById("btn-escrita"),
     faixaEscrita: document.getElementById("banner-escrita"),
     modalNuvem: document.getElementById("modal-nuvem"),
@@ -82,27 +84,157 @@
       .map((c) => c.value);
   }
 
+  // Pastas por esquema (Tabelas, Views, Views materializadas), desenhadas de 100 em 100.
+  const esquemasAbertos = new Set();
+  const pastasAbertas = new Set();
+  const itensDesenhadosPasta = new Map();
+  const PASTAS = [
+    { tipo: "t", titulo: "Tabelas", contagem: "table_count" },
+    { tipo: "v", titulo: "Views", contagem: "view_count" },
+    { tipo: "m", titulo: "Views materializadas", contagem: "matview_count" },
+  ];
+
+  function limparCatalogoLateral() {
+    esquemasAbertos.clear();
+    pastasAbertas.clear();
+    itensDesenhadosPasta.clear();
+  }
+
   function renderizarListaEsquemas(textoFiltro) {
     const q = (textoFiltro || "").trim().toLowerCase();
     const selecao = new Set(esquemasSelecionados());
     elementos.listaEsquemas.innerHTML = "";
     listaEsquemas
       .filter((s) => !q || s.name.toLowerCase().includes(q))
-      .forEach((s) => {
-        const rotuloItem = document.createElement("label");
-        rotuloItem.className = "schema-item";
-        const caixa = document.createElement("input");
-        caixa.type = "checkbox";
-        caixa.value = s.name;
-        caixa.checked = selecao.has(s.name);
-        const spanNome = document.createElement("span");
-        spanNome.textContent = s.name;
-        const contagem = document.createElement("span");
-        contagem.className = "count";
-        contagem.textContent = `${s.table_count} tab.`;
-        rotuloItem.append(caixa, spanNome, contagem);
-        elementos.listaEsquemas.appendChild(rotuloItem);
+      .forEach((s) => elementos.listaEsquemas.appendChild(criarBlocoEsquema(s, selecao.has(s.name))));
+  }
+
+  function criarBlocoEsquema(s, marcado) {
+    const bloco = document.createElement("div");
+    bloco.className = "schema-bloco";
+    const rotuloItem = document.createElement("label");
+    rotuloItem.className = "schema-item";
+    const aberto = esquemasAbertos.has(s.name);
+    const expandir = document.createElement("button");
+    expandir.type = "button";
+    expandir.className = "schema-expandir";
+    expandir.textContent = aberto ? "▾" : "▸";
+    expandir.title = aberto ? "Fechar as pastas deste esquema" : "Ver tabelas, views e views materializadas";
+    expandir.setAttribute("aria-expanded", String(aberto));
+    const caixa = document.createElement("input");
+    caixa.type = "checkbox";
+    caixa.value = s.name;
+    caixa.checked = marcado;
+    expandir.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (esquemasAbertos.has(s.name)) esquemasAbertos.delete(s.name);
+      else esquemasAbertos.add(s.name);
+      bloco.replaceWith(criarBlocoEsquema(s, caixa.checked));
+    });
+    const spanNome = document.createElement("span");
+    spanNome.textContent = s.name;
+    const contagem = document.createElement("span");
+    contagem.className = "count";
+    contagem.textContent = `${s.table_count} tab.`;
+    if ((s.view_count || 0) + (s.matview_count || 0)) {
+      contagem.title = `${s.view_count || 0} views · ${s.matview_count || 0} views materializadas`;
+    }
+    rotuloItem.append(expandir, caixa, spanNome, contagem);
+    bloco.appendChild(rotuloItem);
+    if (aberto) bloco.appendChild(criarPastasEsquema(s));
+    return bloco;
+  }
+
+  function criarPastasEsquema(s) {
+    const pastas = document.createElement("div");
+    pastas.className = "schema-pastas";
+    for (const pasta of PASTAS) {
+      const chave = `${s.name}|${pasta.tipo}`;
+      const total = s[pasta.contagem] || 0;
+      const aberta = pastasAbertas.has(chave);
+      const cabecalho = document.createElement("button");
+      cabecalho.type = "button";
+      cabecalho.className = "pasta-cabecalho";
+      cabecalho.disabled = !total;
+      cabecalho.textContent = `${aberta ? "▾" : "▸"} ${pasta.titulo} (${total})`;
+      const itens = document.createElement("div");
+      itens.className = "pasta-itens";
+      itens.hidden = !aberta;
+      cabecalho.addEventListener("click", () => {
+        if (pastasAbertas.has(chave)) {
+          pastasAbertas.delete(chave);
+          itensDesenhadosPasta.delete(chave);
+          itens.hidden = true;
+          itens.innerHTML = "";
+          cabecalho.textContent = `▸ ${pasta.titulo} (${total})`;
+        } else {
+          pastasAbertas.add(chave);
+          itens.hidden = false;
+          cabecalho.textContent = `▾ ${pasta.titulo} (${total})`;
+          preencherPasta(itens, s.name, pasta.tipo, chave);
+        }
       });
+      pastas.append(cabecalho, itens);
+      if (aberta) preencherPasta(itens, s.name, pasta.tipo, chave);
+    }
+    return pastas;
+  }
+
+  async function preencherPasta(container, esquema, tipo, chave) {
+    container.innerHTML = '<div class="pasta-vazia">Carregando…</div>';
+    const versao = versaoBanco;
+    const cat = await carregarAutocomplete(false);
+    if (versao !== versaoBanco || !container.isConnected || !pastasAbertas.has(chave)) return;
+    const nomes = Object.keys((cat && cat[esquema]) || {})
+      .filter((n) => tipoObjeto(esquema, n) === tipo)
+      .sort((a, b) => a.localeCompare(b));
+    container.innerHTML = "";
+    if (!nomes.length) {
+      container.innerHTML = '<div class="pasta-vazia">Nada nesta pasta.</div>';
+      return;
+    }
+    const desenhar = (quantidade) => {
+      const inicio = container.querySelectorAll(".pasta-item").length;
+      const fim = Math.min(nomes.length, quantidade);
+      const mais = container.querySelector(".pasta-mais");
+      if (mais) mais.remove();
+      const fragmento = document.createDocumentFragment();
+      for (let i = inicio; i < fim; i += 1) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "pasta-item";
+        item.textContent = nomes[i];
+        item.title = `${esquema}.${nomes[i]}`;
+        item.addEventListener("click", () => abrirObjetoLateral(esquema, nomes[i], tipo));
+        fragmento.appendChild(item);
+      }
+      container.appendChild(fragmento);
+      itensDesenhadosPasta.set(chave, fim);
+      if (fim < nomes.length) {
+        const botao = document.createElement("button");
+        botao.type = "button";
+        botao.className = "pasta-mais";
+        botao.textContent = `Mostrar mais ${Math.min(TAMANHO_LOTE, nomes.length - fim)} (restam ${nomes.length - fim})`;
+        botao.addEventListener("click", () => desenhar(fim + TAMANHO_LOTE));
+        container.appendChild(botao);
+      }
+    };
+    desenhar(Math.max(TAMANHO_LOTE, itensDesenhadosPasta.get(chave) || 0));
+  }
+
+  async function abrirObjetoLateral(esquema, nome, tipo) {
+    if (tipo !== "t") {
+      mostrarDetalheObjeto(esquema, nome);
+      return;
+    }
+    try {
+      const detalhe = await obterDetalheTabela(`${esquema}.${nome}`);
+      if (detalhe) mostrarDetalhe(detalhe.tabela, detalhe.relacoes);
+      else alert("Tabela não encontrada no banco conectado.");
+    } catch (erro) {
+      alert(`Erro ao buscar detalhes da tabela: ${erro.message || erro}`);
+    }
   }
 
   const LARGURA_CARTAO = 300;
@@ -268,6 +400,7 @@
 
   function mostrarDetalhe(tabela, relacoesPersonalizadas) {
     if (!tabela) return;
+    versaoDetalheObjeto += 1;
     definirDetalheRecolhido(false);
     const itensColunas = (tabela.columns || [])
       .map((c) => {
@@ -310,6 +443,83 @@
     document.getElementById("btn-preview").addEventListener("click", () => visualizarTabela(tabela.id));
   }
 
+  const NOTAS_TIPO_OBJETO = {
+    view: {
+      rotulo: "view",
+      nota: "View é uma consulta salva no banco: não guarda dados, roda a definição abaixo a cada uso. " +
+        "Use como uma tabela no FROM (dá para filtrar com WHERE e juntar com JOIN).",
+    },
+    view_materializada: {
+      rotulo: "view materializada",
+      nota: "View materializada guarda o resultado da definição abaixo. É rápida de consultar, mas os dados " +
+        "só mudam quando alguém roda REFRESH MATERIALIZED VIEW; podem estar desatualizados.",
+    },
+  };
+
+  function citarIdentificador(nome) {
+    const simples = /^[a-z_][a-z0-9_$]*$/.test(nome) && !PALAVRAS_SQL.includes(nome.toUpperCase()) && nome !== "user";
+    return simples ? nome : `"${nome.replace(/"/g, '""')}"`;
+  }
+
+  function usarNaConsulta(esquema, nome) {
+    const sql = `SELECT * FROM ${citarIdentificador(esquema)}.${citarIdentificador(nome)} LIMIT 100;`;
+    mostrarAba("sql");
+    const atual = editor.getValue();
+    if (!atual.trim()) {
+      editor.setValue(sql);
+    } else {
+      const ultimaLinha = editor.lastLine();
+      const fimTexto = CodeMirror.Pos(ultimaLinha, editor.getLine(ultimaLinha).length);
+      editor.replaceRange(`\n\n${sql}`, fimTexto);
+    }
+    const linha = editor.lastLine();
+    editor.setSelection(CodeMirror.Pos(linha, 0), CodeMirror.Pos(linha, sql.length));
+    editor.focus();
+  }
+
+  let versaoDetalheObjeto = 0;
+
+  async function mostrarDetalheObjeto(esquema, nome) {
+    definirDetalheRecolhido(false);
+    const versao = ++versaoDetalheObjeto;
+    elementos.detalhe.innerHTML = '<p style="color:var(--muted); font-size:13px;">Carregando…</p>';
+    let objeto;
+    try {
+      const resposta = await chamarApi(`/api/objeto?schema=${encodeURIComponent(esquema)}&nome=${encodeURIComponent(nome)}`);
+      objeto = resposta.data;
+    } catch (erro) {
+      if (versao !== versaoDetalheObjeto) return;
+      elementos.detalhe.innerHTML = `<p class="erro-detalhe">${escaparHtml(String(erro.message || erro))}</p>`;
+      return;
+    }
+    if (versao !== versaoDetalheObjeto) return;
+    const info = NOTAS_TIPO_OBJETO[objeto.tipo];
+    if (!info) {
+      abrirObjetoLateral(esquema, nome, "t");
+      return;
+    }
+    const itensColunas = (objeto.columns || [])
+      .map((c) => `<div class="col-item"><div class="col-top">
+          <span class="col-name">${escaparHtml(c.name)}</span>
+          <span class="col-type">${escaparHtml(c.type)}</span>
+        </div></div>`)
+      .join("");
+    elementos.detalhe.innerHTML = `
+      <div class="title">${escaparHtml(objeto.id)} <span class="selo-tipo">${escaparHtml(info.rotulo)}</span></div>
+      <p class="nota-objeto">${escaparHtml(info.nota)}</p>
+      <div class="acoes-objeto">
+        <button type="button" id="btn-preview">Ver dados (primeiras 100 linhas)</button>
+        <button type="button" id="btn-usar-consulta" class="secondary" title="Escreve o SELECT no editor da aba Consulta SQL">Usar na consulta</button>
+      </div>
+      <div style="color:var(--muted); margin-bottom:10px;">${(objeto.columns || []).length} colunas</div>
+      <div class="col-list">${itensColunas}</div>
+      <h2 style="margin-top:16px;">Definição SQL</h2>
+      <pre class="definicao-sql">${escaparHtml(objeto.definicao || "(definição indisponível)")}</pre>
+    `;
+    document.getElementById("btn-preview").addEventListener("click", () => visualizarTabela(objeto.id));
+    document.getElementById("btn-usar-consulta").addEventListener("click", () => usarNaConsulta(objeto.schema, objeto.name));
+  }
+
   // ---------- Abas e consulta de dados ----------
 
   function mostrarAba(nomeAba) {
@@ -328,6 +538,8 @@
   // {esquema: {tabela: [[coluna, tipo], ...]}}
   let catalogo = null;
   let carregandoCatalogo = null;
+  // {esquema: {nome: "v" | "m"}}: views e views materializadas; o que não está aqui é tabela.
+  let tiposObjetos = {};
   // nome em minúsculas -> [[esquema, nome, argumentos, retorno, tipo], ...] (vem do pg_proc do banco conectado)
   let funcoesSql = new Map();
   let nomesFuncoes = [];
@@ -354,6 +566,7 @@
       .then((resposta) => {
         if (versao !== versaoBanco) return catalogo;
         catalogo = resposta.data || {};
+        tiposObjetos = resposta.tipos || {};
         indexarFuncoes(resposta.funcoes);
         return catalogo;
       })
@@ -1198,23 +1411,68 @@
   });
 
   // Busca "Ir para tabela..." com sugestoes de esquemas e tabelas do banco conectado.
+  // A lista guarda todos os resultados em memória e desenha de 100 em 100 (rolagem e setas pedem mais).
   const cacheEsquemaDetalhe = new Map();
+  const TAMANHO_LOTE = 100;
+  const MIN_LETRAS_BUSCA_GERAL = 2;
   let sugestoesBusca = [];
+  let sugestoesDesenhadas = 0;
   let indiceSugestaoAtiva = -1;
+  let temporizadorBusca = null;
+  let versaoBusca = 0;
+
+  const ROTULOS_TIPO = { v: "view", m: "view mat." };
+
+  function tipoObjeto(esquema, nome) {
+    return (tiposObjetos[esquema] && tiposObjetos[esquema][nome]) || "t";
+  }
 
   function fecharSugestoesTabela() {
+    versaoBusca += 1;
+    clearTimeout(temporizadorBusca);
     sugestoesBusca = [];
+    sugestoesDesenhadas = 0;
     indiceSugestaoAtiva = -1;
     elementos.listaBuscaTabela.classList.remove("aberta");
     elementos.listaBuscaTabela.innerHTML = "";
   }
 
+  function htmlSugestao(it, idx) {
+    return `<div class="table-search-item" data-idx="${idx}"><span>${escaparHtml(it.texto)}</span>` +
+      `<span class="tipo">${escaparHtml(it.rotulo)}</span></div>`;
+  }
+
+  function desenharMaisSugestoes() {
+    if (sugestoesDesenhadas >= sugestoesBusca.length) return false;
+    const fim = Math.min(sugestoesBusca.length, sugestoesDesenhadas + TAMANHO_LOTE);
+    let html = "";
+    for (let i = sugestoesDesenhadas; i < fim; i += 1) html += htmlSugestao(sugestoesBusca[i], i);
+    const aviso = elementos.listaBuscaTabela.querySelector(".table-search-mais");
+    if (aviso) aviso.remove();
+    elementos.listaBuscaTabela.insertAdjacentHTML("beforeend", html);
+    sugestoesDesenhadas = fim;
+    if (fim < sugestoesBusca.length) {
+      elementos.listaBuscaTabela.insertAdjacentHTML(
+        "beforeend",
+        `<div class="table-search-mais">${fim} de ${sugestoesBusca.length} · role para carregar mais</div>`,
+      );
+    }
+    return true;
+  }
+
   function destacarSugestao(novoIndice) {
-    const itens = elementos.listaBuscaTabela.querySelectorAll(".table-search-item");
-    if (!itens.length) { indiceSugestaoAtiva = -1; return; }
-    indiceSugestaoAtiva = (novoIndice + itens.length) % itens.length;
-    itens.forEach((el, i) => el.classList.toggle("ativo", i === indiceSugestaoAtiva));
-    itens[indiceSugestaoAtiva].scrollIntoView({ block: "nearest" });
+    if (!sugestoesBusca.length) { indiceSugestaoAtiva = -1; return; }
+    let alvo = novoIndice;
+    if (alvo < 0) alvo = sugestoesDesenhadas - 1;
+    if (alvo >= sugestoesBusca.length) alvo = 0;
+    while (alvo >= sugestoesDesenhadas && desenharMaisSugestoes()) { /* desenha o próximo lote */ }
+    const anterior = elementos.listaBuscaTabela.querySelector(".table-search-item.ativo");
+    if (anterior) anterior.classList.remove("ativo");
+    const el = elementos.listaBuscaTabela.querySelector(`.table-search-item[data-idx="${alvo}"]`);
+    if (!el) return;
+    indiceSugestaoAtiva = alvo;
+    el.classList.add("ativo");
+    el.scrollIntoView({ block: "nearest" });
   }
 
   async function obterDetalheTabela(idTabela) {
@@ -1255,14 +1513,17 @@
 
     // Na aba Consulta SQL (ou se a tabela nao estiver no diagrama atual), busca metadados e abre o Detalhe sem trocar de aba.
     let idExato = q;
-    if (!q.includes(".")) {
-      const cat = await carregarAutocomplete(false);
-      if (cat) {
-        for (const esq of Object.keys(cat)) {
-          const tab = Object.keys(cat[esq] || {}).find((t) => t.toLowerCase() === q || t.toLowerCase().includes(q));
-          if (tab) { idExato = `${esq}.${tab}`; break; }
-        }
+    const cat = await carregarAutocomplete(false);
+    if (cat && !q.includes(".")) {
+      for (const esq of Object.keys(cat)) {
+        const tab = Object.keys(cat[esq] || {}).find((t) => t.toLowerCase() === q || t.toLowerCase().includes(q));
+        if (tab) { idExato = `${esq}.${tab}`; break; }
       }
+    }
+    const real = acharObjetoCatalogo(idExato);
+    if (real && real.tipo !== "t") {
+      mostrarDetalheObjeto(real.esquema, real.nome);
+      return;
     }
     try {
       const detalhe = await obterDetalheTabela(idExato);
@@ -1277,51 +1538,86 @@
     alert(abaSqlAtiva ? "Tabela não encontrada no banco conectado." : "Tabela não encontrada no diagrama atual.");
   }
 
-  async function atualizarSugestoesTabela() {
-    const valor = elementos.buscaTabela.value.trim();
-    const cat = await carregarAutocomplete(false);
-    if (!cat) { fecharSugestoesTabela(); return; }
+  // {esquema, nome, tipo} do catálogo para "esquema.nome" (sem diferenciar maiúsculas).
+  function acharObjetoCatalogo(id) {
+    if (!catalogo || !id) return null;
+    const ponto = id.indexOf(".");
+    if (ponto < 0) return null;
+    const esqDig = id.slice(0, ponto).toLowerCase();
+    const nomeDig = id.slice(ponto + 1).toLowerCase();
+    const esquema = Object.keys(catalogo).find((e) => e.toLowerCase() === esqDig);
+    if (!esquema) return null;
+    const nome = Object.keys(catalogo[esquema] || {}).find((t) => t.toLowerCase() === nomeDig);
+    return nome ? { esquema, nome, tipo: tipoObjeto(esquema, nome) } : null;
+  }
 
+  function ordenarPorInicio(lista, termo, chave) {
+    const comeca = [];
+    const contem = [];
+    for (const item of lista) {
+      const texto = chave(item).toLowerCase();
+      if (!termo || texto.startsWith(termo)) comeca.push(item);
+      else if (texto.includes(termo)) contem.push(item);
+    }
+    const porNome = (a, b) => chave(a).localeCompare(chave(b));
+    return comeca.sort(porNome).concat(contem.sort(porNome));
+  }
+
+  function itemObjeto(esquema, nome) {
+    const tipo = tipoObjeto(esquema, nome);
+    return { tipo: tipo === "t" ? "tabela" : "view", texto: `${esquema}.${nome}`, rotulo: ROTULOS_TIPO[tipo] || "tabela" };
+  }
+
+  function montarSugestoes(cat, valor) {
     const ponto = valor.indexOf(".");
     const itens = [];
     if (ponto < 0) {
-      const prefixo = valor.toLowerCase();
-      const esquemas = Object.keys(cat)
-        .filter((e) => !prefixo || e.toLowerCase().includes(prefixo))
-        .sort((a, b) => {
-          const aIni = a.toLowerCase().startsWith(prefixo) ? 0 : 1;
-          const bIni = b.toLowerCase().startsWith(prefixo) ? 0 : 1;
-          return aIni - bIni || a.localeCompare(b);
-        });
-      for (const esq of esquemas.slice(0, 60)) {
-        const qtd = Object.keys(cat[esq] || {}).length;
-        itens.push({ tipo: "esquema", texto: esq, rotulo: `${qtd} tab.` });
+      const termo = valor.toLowerCase();
+      for (const esq of ordenarPorInicio(Object.keys(cat), termo, (e) => e)) {
+        itens.push({ tipo: "esquema", texto: esq, rotulo: `${Object.keys(cat[esq] || {}).length} obj.` });
       }
-    } else {
-      const esqDig = valor.slice(0, ponto).toLowerCase();
-      const tabDig = valor.slice(ponto + 1).toLowerCase();
-      const esqReal = Object.keys(cat).find((e) => e.toLowerCase() === esqDig);
-      if (esqReal) {
-        const tabelas = Object.keys(cat[esqReal] || {})
-          .filter((t) => !tabDig || t.toLowerCase().includes(tabDig))
-          .sort((a, b) => {
-            const aIni = a.toLowerCase().startsWith(tabDig) ? 0 : 1;
-            const bIni = b.toLowerCase().startsWith(tabDig) ? 0 : 1;
-            return aIni - bIni || a.localeCompare(b);
-          });
-        for (const tab of tabelas.slice(0, 80)) {
-          itens.push({ tipo: "tabela", texto: `${esqReal}.${tab}`, rotulo: "tabela" });
+      // Com 2+ letras, procura também o nome da tabela/view em todos os esquemas.
+      if (termo.length >= MIN_LETRAS_BUSCA_GERAL) {
+        const achados = [];
+        for (const esq of Object.keys(cat)) {
+          for (const nome of Object.keys(cat[esq] || {})) {
+            if (nome.toLowerCase().includes(termo)) achados.push([esq, nome]);
+          }
         }
+        for (const [esq, nome] of ordenarPorInicio(achados, termo, (a) => a[1])) itens.push(itemObjeto(esq, nome));
       }
+      return itens;
     }
+    const esqDig = valor.slice(0, ponto).toLowerCase();
+    const tabDig = valor.slice(ponto + 1).toLowerCase();
+    const esqReal = Object.keys(cat).find((e) => e.toLowerCase() === esqDig);
+    if (!esqReal) return itens;
+    for (const nome of ordenarPorInicio(Object.keys(cat[esqReal] || {}), tabDig, (t) => t)) {
+      itens.push(itemObjeto(esqReal, nome));
+    }
+    return itens;
+  }
 
+  async function atualizarSugestoesTabela() {
+    clearTimeout(temporizadorBusca);
+    const versao = ++versaoBusca;
+    const cat = await carregarAutocomplete(false);
+    if (versao !== versaoBusca) return;
+    if (!cat) { fecharSugestoesTabela(); return; }
+    const itens = montarSugestoes(cat, elementos.buscaTabela.value.trim());
     if (!itens.length) { fecharSugestoesTabela(); return; }
     sugestoesBusca = itens;
+    sugestoesDesenhadas = 0;
     indiceSugestaoAtiva = -1;
-    elementos.listaBuscaTabela.innerHTML = itens
-      .map((it, idx) => `<div class="table-search-item" data-idx="${idx}"><span>${escaparHtml(it.texto)}</span><span class="tipo">${escaparHtml(it.rotulo)}</span></div>`)
-      .join("");
+    elementos.listaBuscaTabela.innerHTML = "";
+    elementos.listaBuscaTabela.scrollTop = 0;
+    desenharMaisSugestoes();
     elementos.listaBuscaTabela.classList.add("aberta");
+  }
+
+  function agendarSugestoesTabela() {
+    clearTimeout(temporizadorBusca);
+    temporizadorBusca = setTimeout(atualizarSugestoesTabela, 80);
   }
 
   function selecionarSugestao(item) {
@@ -1336,7 +1632,11 @@
     abrirTabelaPesquisada(item.texto);
   }
 
-  elementos.buscaTabela.addEventListener("input", () => atualizarSugestoesTabela());
+  elementos.listaBuscaTabela.addEventListener("scroll", () => {
+    const lista = elementos.listaBuscaTabela;
+    if (lista.scrollTop + lista.clientHeight >= lista.scrollHeight - 40) desenharMaisSugestoes();
+  });
+  elementos.buscaTabela.addEventListener("input", agendarSugestoesTabela);
   elementos.buscaTabela.addEventListener("focus", () => {
     if (elementos.buscaTabela.value.trim() || !elementos.listaBuscaTabela.classList.contains("aberta")) {
       atualizarSugestoesTabela();
@@ -1351,7 +1651,7 @@
     }
     if (e.key === "ArrowUp" && aberta) {
       e.preventDefault();
-      destacarSugestao(indiceSugestaoAtiva <= 0 ? sugestoesBusca.length - 1 : indiceSugestaoAtiva - 1);
+      destacarSugestao(indiceSugestaoAtiva - 1);
       return;
     }
     if (e.key === "Escape" && aberta) {
@@ -1377,7 +1677,7 @@
     if (!e.target.closest(".table-search-wrap")) fecharSugestoesTabela();
   });
 
-  // ---------- Consulta Nuvem: conexão externa e alternância banco local / nuvem ----------
+  // ---------- Consulta Nuvem: conexões salvas e troca entre banco local / nuvem ----------
 
   let statusNuvem = null;
   let bancoAtual = "";
@@ -1417,19 +1717,42 @@
     atualizarFaixaEscrita();
   }
 
+  function mostrarAvisoConexao(texto) {
+    if (!texto) return;
+    let aviso = document.getElementById("aviso-conexao");
+    if (!aviso) {
+      aviso = document.createElement("div");
+      aviso.id = "aviso-conexao";
+      aviso.className = "aviso-conexao";
+      aviso.setAttribute("role", "alert");
+      document.body.appendChild(aviso);
+    }
+    aviso.innerHTML = "";
+    const mensagem = document.createElement("span");
+    mensagem.textContent = texto;
+    const fechar = document.createElement("button");
+    fechar.type = "button";
+    fechar.className = "secondary";
+    fechar.textContent = "Fechar";
+    fechar.addEventListener("click", () => aviso.remove());
+    aviso.append(mensagem, fechar);
+  }
+
   function aplicarStatusNuvem(s) {
     statusNuvem = s;
     const ativa = !!s.ativa;
-    const destino = `${s.banco}@${s.host}`;
+    const dados = s.ativa_dados || {};
     conexaoAtual = ativa ? "nuvem" : "local";
-    elementos.btnAbrirNuvem.hidden = !(s.configurada || ativa);
     elementos.btnAbrirNuvem.classList.toggle("nuvem-ativa", ativa);
-    elementos.btnAbrirNuvem.title = ativa ? "Voltar ao banco local" : `Abrir o banco na nuvem (${destino})`;
     elementos.btnNuvem.classList.toggle("nuvem-ativa", ativa);
     elementos.seloConexao.classList.toggle("nuvem", ativa);
-    elementos.seloConexao.textContent = ativa ? `Nuvem: ${destino}` : "Banco local";
-    elementos.seloConexao.title = ativa ? `Banco na nuvem: ${destino}:${s.porta}` : "Banco local desta máquina";
+    elementos.seloConexao.textContent = ativa ? `Nuvem: ${dados.nome || dados.banco || ""}` : "Banco local";
+    elementos.seloConexao.title = ativa
+      ? `Banco na nuvem: ${dados.banco}@${dados.host}:${dados.porta}`
+      : "Banco local desta máquina";
     aplicarEstadoEscrita(!!s.escrita_ativa, !!s.escrita_permitida);
+    if (!elementos.painelConexoes.hidden) renderizarPainelConexoes();
+    mostrarAvisoConexao(s.aviso);
   }
 
   async function carregarStatusNuvem() {
@@ -1437,29 +1760,158 @@
       const resposta = await chamarApi("/api/nuvem/status");
       aplicarStatusNuvem(resposta.data);
     } catch (_) {
-      elementos.btnAbrirNuvem.hidden = true;
+      /* sem o status, a tela continua no banco local */
     }
   }
+
+  // ----- painel "Abrir banco nuvem": banco local, conexões salvas, adicionar nova -----
+
+  function itemPainel(texto, detalhe, emUso, aoClicar) {
+    const item = document.createElement("div");
+    item.className = `conexao-item${emUso ? " em-uso" : ""}`;
+    const escolher = document.createElement("button");
+    escolher.type = "button";
+    escolher.className = "conexao-escolher";
+    escolher.setAttribute("role", "menuitem");
+    escolher.title = emUso ? "Banco em uso nesta tela" : "Abrir este banco";
+    const nome = document.createElement("span");
+    nome.className = "conexao-nome";
+    nome.textContent = (emUso ? "● " : "") + texto;
+    escolher.appendChild(nome);
+    if (detalhe) {
+      const sub = document.createElement("span");
+      sub.className = "conexao-detalhe";
+      sub.textContent = detalhe;
+      escolher.appendChild(sub);
+    }
+    escolher.addEventListener("click", aoClicar);
+    item.appendChild(escolher);
+    return item;
+  }
+
+  function botaoPainel(texto, titulo, aoClicar, desabilitado) {
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = "secondary conexao-acao";
+    botao.textContent = texto;
+    botao.title = titulo;
+    botao.disabled = !!desabilitado;
+    botao.addEventListener("click", (e) => {
+      e.stopPropagation();
+      aoClicar();
+    });
+    return botao;
+  }
+
+  function renderizarPainelConexoes() {
+    const s = statusNuvem || { conexoes: [] };
+    const painel = elementos.painelConexoes;
+    painel.innerHTML = "";
+    painel.appendChild(itemPainel("Banco local", "banco desta máquina", !s.ativa, () => escolherConexao(null)));
+    const conexoes = s.conexoes || [];
+    if (conexoes.length) {
+      const titulo = document.createElement("div");
+      titulo.className = "conexoes-titulo";
+      titulo.textContent = "Conexões salvas";
+      painel.appendChild(titulo);
+    }
+    for (const c of conexoes) {
+      const emUso = s.conexao_ativa === c.id;
+      const item = itemPainel(c.nome, `${c.banco}@${c.host}:${c.porta}`, emUso, () => escolherConexao(c));
+      const motivo = emUso ? "Volte ao banco local para alterar esta conexão" : "";
+      item.appendChild(botaoPainel("Editar", motivo || "Editar esta conexão", () => abrirModalNuvem(c), emUso));
+      item.appendChild(botaoPainel("Excluir", motivo || "Excluir esta conexão", () => excluirConexao(c), emUso));
+      painel.appendChild(item);
+    }
+    const adicionar = document.createElement("button");
+    adicionar.type = "button";
+    adicionar.className = "conexao-adicionar";
+    adicionar.textContent = "+ Adicionar nova conexão";
+    adicionar.addEventListener("click", () => abrirModalNuvem(null));
+    painel.appendChild(adicionar);
+  }
+
+  function abrirPainelConexoes() {
+    renderizarPainelConexoes();
+    elementos.painelConexoes.hidden = false;
+    elementos.btnAbrirNuvem.setAttribute("aria-expanded", "true");
+    carregarStatusNuvem();
+  }
+
+  function fecharPainelConexoes() {
+    elementos.painelConexoes.hidden = true;
+    elementos.btnAbrirNuvem.setAttribute("aria-expanded", "false");
+  }
+
+  async function escolherConexao(conexao) {
+    const s = statusNuvem || {};
+    const alvo = conexao ? conexao.id : "local";
+    if (alvo === (s.conexao_ativa || "local")) {
+      fecharPainelConexoes();
+      return;
+    }
+    const pergunta = conexao
+      ? `Abrir o banco na nuvem "${conexao.nome}" (${conexao.banco}@${conexao.host})?\n\n` +
+        "A tela do banco atual será fechada. Clique em Cancelar para continuar onde está."
+      : "Voltar ao banco local?\n\nA tela do banco na nuvem será fechada.";
+    if (!confirm(pergunta)) return;
+    fecharPainelConexoes();
+    const botao = elementos.btnAbrirNuvem;
+    botao.disabled = true;
+    botao.textContent = conexao ? "Conectando…" : "Voltando…";
+    try {
+      const resposta = await enviarJson("/api/nuvem/ativar", { id: alvo });
+      aplicarStatusNuvem(resposta.data);
+      await trocarDeBanco();
+    } catch (erro) {
+      alert(`Não foi possível trocar de banco:\n${erro.message || erro}`);
+      await carregarStatusNuvem();
+    } finally {
+      botao.disabled = false;
+      botao.textContent = "Abrir banco nuvem";
+    }
+  }
+
+  async function excluirConexao(conexao) {
+    if (!confirm(`Excluir a conexão "${conexao.nome}" (${conexao.banco}@${conexao.host})?\n\nA senha salva também será apagada.`)) {
+      return;
+    }
+    try {
+      const resposta = await enviarJson("/api/nuvem/excluir", { id: conexao.id });
+      aplicarStatusNuvem(resposta.data);
+    } catch (erro) {
+      alert(String(erro.message || erro));
+    }
+  }
+
+  // ----- modal de conexão (nova ou edição) -----
 
   function mostrarSituacaoNuvem(texto, tipo) {
     elementos.situacaoNuvem.textContent = texto || "";
     elementos.situacaoNuvem.className = `nuvem-status${tipo ? ` ${tipo}` : ""}`;
   }
 
-  function abrirModalNuvem() {
+  function abrirModalNuvem(conexao) {
+    fecharPainelConexoes();
     const s = statusNuvem || {};
+    const base = conexao || s.preenchimento || {};
     const campos = elementos.formNuvem.elements;
-    campos.host.value = s.host || "";
-    campos.porta.value = s.porta || "5432";
-    campos.banco.value = s.banco || "";
-    campos.usuario.value = s.usuario || "";
-    campos.sslmode.value = s.sslmode || "require";
+    campos.id.value = conexao ? conexao.id : "";
+    campos.nome.value = conexao ? conexao.nome : "";
+    campos.host.value = base.host || "";
+    campos.porta.value = base.porta || "5432";
+    campos.banco.value = base.banco || "";
+    campos.usuario.value = base.usuario || "";
+    campos.sslmode.value = base.sslmode || "require";
     campos.senha.value = "";
-    campos.senha.placeholder = s.tem_senha ? "mantida a salva (deixe em branco)" : "";
-    elementos.btnNuvemSalvar.disabled = !!s.ativa;
-    mostrarSituacaoNuvem(s.ativa ? "Banco da nuvem em uso. Volte ao banco local para alterar a conexão." : "", "");
+    campos.senha.placeholder = base.tem_senha ? "mantida a salva (deixe em branco)" : "";
+    elementos.tituloModalNuvem.textContent = conexao
+      ? `Consulta Nuvem: editar "${conexao.nome}"`
+      : "Consulta Nuvem: nova conexão PostgreSQL";
+    mostrarSituacaoNuvem("", "");
+    travarModalNuvem(false);
     elementos.modalNuvem.hidden = false;
-    campos.host.focus();
+    (conexao ? campos.nome : campos.host).focus();
   }
 
   function fecharModalNuvem() {
@@ -1470,6 +1922,8 @@
   function dadosFormNuvem() {
     const campos = elementos.formNuvem.elements;
     return {
+      id: campos.id.value,
+      nome: campos.nome.value.trim(),
       host: campos.host.value.trim(),
       porta: campos.porta.value.trim(),
       banco: campos.banco.value.trim(),
@@ -1481,7 +1935,7 @@
 
   function travarModalNuvem(travar) {
     elementos.btnNuvemTestar.disabled = travar;
-    elementos.btnNuvemSalvar.disabled = travar || !!(statusNuvem && statusNuvem.ativa);
+    elementos.btnNuvemSalvar.disabled = travar;
   }
 
   async function testarNuvem() {
@@ -1499,7 +1953,6 @@
 
   async function salvarNuvem(evento) {
     evento.preventDefault();
-    if (statusNuvem && statusNuvem.ativa) return;
     travarModalNuvem(true);
     mostrarSituacaoNuvem("Testando e salvando…", "");
     try {
@@ -1508,6 +1961,7 @@
       const resposta = await enviarJson("/api/nuvem/salvar", dados);
       aplicarStatusNuvem(resposta.data);
       fecharModalNuvem();
+      abrirPainelConexoes();
     } catch (erro) {
       mostrarSituacaoNuvem(String(erro.message || erro), "erro");
     } finally {
@@ -1519,9 +1973,11 @@
     versaoBanco += 1;
     catalogo = null;
     carregandoCatalogo = null;
+    tiposObjetos = {};
     indexarFuncoes([]);
     ultimosDados = null;
     cacheEsquemaDetalhe.clear();
+    limparCatalogoLateral();
     fecharSugestoesTabela();
     elementos.buscaTabela.value = "";
     if (grafo) grafo.elements().remove();
@@ -1537,30 +1993,6 @@
       '<p style="color:var(--muted); font-size:13px;">Clique em uma tabela no diagrama para ver colunas, PK e FK.</p>';
     mostrarAba("diagrama");
     await carregarMetaEEsquemas(true);
-  }
-
-  async function alternarBancoNuvem() {
-    const s = statusNuvem || {};
-    const ativa = !!s.ativa;
-    const pergunta = ativa
-      ? "Voltar ao banco local?\n\nA tela do banco na nuvem será fechada."
-      : `Abrir o banco na nuvem (${s.banco}@${s.host})?\n\nA tela do banco local será fechada. ` +
-        "Clique em Cancelar para continuar no banco local.";
-    if (!confirm(pergunta)) return;
-    const botao = elementos.btnAbrirNuvem;
-    botao.disabled = true;
-    botao.textContent = ativa ? "Voltando…" : "Conectando…";
-    try {
-      const resposta = await enviarJson("/api/nuvem/ativar", { ativa: !ativa });
-      aplicarStatusNuvem(resposta.data);
-      await trocarDeBanco();
-    } catch (erro) {
-      alert(`Não foi possível trocar de banco:\n${erro.message || erro}`);
-      await carregarStatusNuvem();
-    } finally {
-      botao.disabled = false;
-      botao.textContent = "Abrir banco nuvem";
-    }
   }
 
   async function alternarEscrita() {
@@ -1581,8 +2013,19 @@
     }
   }
 
-  elementos.btnNuvem.addEventListener("click", abrirModalNuvem);
-  elementos.btnAbrirNuvem.addEventListener("click", alternarBancoNuvem);
+  elementos.btnNuvem.addEventListener("click", () => {
+    const s = statusNuvem || {};
+    if ((s.conexoes || []).length) abrirPainelConexoes();
+    else abrirModalNuvem(null);
+  });
+  elementos.btnAbrirNuvem.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (elementos.painelConexoes.hidden) abrirPainelConexoes();
+    else fecharPainelConexoes();
+  });
+  document.addEventListener("click", (e) => {
+    if (!elementos.painelConexoes.hidden && !e.target.closest(".conexoes-wrap")) fecharPainelConexoes();
+  });
   elementos.btnEscrita.addEventListener("click", alternarEscrita);
   elementos.btnNuvemTestar.addEventListener("click", testarNuvem);
   elementos.btnNuvemCancelar.addEventListener("click", fecharModalNuvem);
@@ -1591,7 +2034,9 @@
     if (e.target === elementos.modalNuvem) fecharModalNuvem();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !elementos.modalNuvem.hidden) fecharModalNuvem();
+    if (e.key !== "Escape") return;
+    if (!elementos.modalNuvem.hidden) fecharModalNuvem();
+    else if (!elementos.painelConexoes.hidden) fecharPainelConexoes();
   });
 
   carregarStatusNuvem();

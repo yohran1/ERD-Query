@@ -230,6 +230,141 @@ aside h2, #detail h2 {
   font-size: 11px;
 }
 
+.schema-expandir {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.schema-expandir:hover {
+  border-color: var(--panel-border);
+  color: var(--text);
+}
+
+.schema-pastas {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 6px 22px;
+  padding-left: 8px;
+  border-left: 1px solid var(--panel-border);
+}
+
+.pasta-cabecalho,
+.pasta-item,
+.pasta-mais {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pasta-cabecalho {
+  padding: 4px 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pasta-cabecalho:disabled {
+  color: var(--muted);
+  font-weight: 400;
+  cursor: default;
+}
+
+.pasta-cabecalho:not(:disabled):hover,
+.pasta-item:hover,
+.pasta-mais:hover {
+  background: #243044;
+}
+
+.pasta-itens {
+  display: flex;
+  flex-direction: column;
+  margin-left: 12px;
+}
+
+.pasta-itens[hidden] {
+  display: none;
+}
+
+.pasta-item {
+  padding: 3px 6px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pasta-mais {
+  padding: 4px 6px;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.pasta-vazia {
+  padding: 3px 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.selo-tipo {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid #6b7fd7;
+  border-radius: 10px;
+  color: #c7d2fe;
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.nota-objeto {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.acoes-objeto {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.definicao-sql {
+  margin: 0;
+  padding: 10px;
+  max-height: 360px;
+  overflow: auto;
+  background: #0f1419;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.erro-detalhe {
+  color: var(--danger);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
 #search, #table-search {
   width: 100%;
   background: #0f1419;
@@ -284,6 +419,13 @@ aside h2, #detail h2 {
 .table-search-item:hover,
 .table-search-item.ativo {
   background: #233247;
+}
+
+.table-search-mais {
+  padding: 6px 10px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
 }
 
 .table-search-item .tipo {
@@ -398,8 +540,126 @@ header .tab.active {
 }
 
 #btn-abrir-nuvem[hidden],
+.painel-conexoes[hidden],
 .modal-fundo[hidden] {
   display: none;
+}
+
+.conexoes-wrap {
+  position: relative;
+}
+
+.painel-conexoes {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 900;
+  width: 340px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+.conexoes-titulo {
+  margin: 8px 6px 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.conexao-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+}
+
+.conexao-item:hover {
+  background: #233247;
+}
+
+.conexao-item.em-uso .conexao-nome {
+  color: #fde68a;
+}
+
+.conexao-escolher {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 8px;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.conexao-nome,
+.conexao-detalhe {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conexao-nome {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.conexao-detalhe {
+  font-size: 11px;
+  color: var(--muted);
+  font-family: Consolas, "Courier New", monospace;
+}
+
+.conexao-acao {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+.conexao-adicionar {
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 8px;
+  background: transparent;
+  border: 1px dashed var(--panel-border);
+  border-radius: 6px;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+
+.conexao-adicionar:hover {
+  background: #233247;
+}
+
+.aviso-conexao {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(720px, 92vw);
+  padding: 10px 14px;
+  background: #3b2a0b;
+  border: 1px solid #b7791f;
+  border-radius: 8px;
+  color: #fde68a;
+  font-size: 13px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
 }
 
 #btn-nuvem.nuvem-ativa,

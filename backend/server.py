@@ -10,9 +10,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import nuvem
-from catalog import obter_meta, obter_esquema, invalidar_cache, listar_esquemas, listar_funcoes
+from catalog import obter_meta, obter_esquema, obter_objeto, invalidar_cache, listar_esquemas, listar_funcoes
 from config import carregar_env
-from consulta import ErroSql, executar_sql, obter_autocomplete, pre_visualizar_tabela
+from consulta import ErroSql, executar_sql, obter_autocomplete, obter_tipos_objetos, pre_visualizar_tabela
 from export_xlsx import gerar_xlsx
 
 TITULO = "Consulta externa"
@@ -69,7 +69,7 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
                 self._enviar_json({"ok": True, "meta": meta})
                 return
             if caminho == "/api/nuvem/status":
-                self._enviar_json({"ok": True, "data": nuvem.status()})
+                self._enviar_json({"ok": True, "data": nuvem.status(consumir_aviso=True)})
                 return
             if caminho == "/api/autocomplete":
                 dados_autocomplete = obter_autocomplete(forcar=forcar)
@@ -78,7 +78,15 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
                 except Exception:  # noqa: BLE001 — sem funções, o autocomplete de tabelas continua
                     traceback.print_exc()
                     funcoes = []
-                self._enviar_json({"ok": True, "data": dados_autocomplete, "funcoes": funcoes})
+                self._enviar_json({"ok": True, "data": dados_autocomplete, "funcoes": funcoes,
+                                   "tipos": obter_tipos_objetos()})
+                return
+            if caminho == "/api/objeto":
+                esquema = parametros_url.get("schema", [""])[0]
+                nome = parametros_url.get("nome", [""])[0]
+                if not esquema or not nome:
+                    raise ValueError("Informe schema e nome.")
+                self._enviar_json({"ok": True, "data": obter_objeto(esquema, nome)})
                 return
             if caminho == "/api/schemas":
                 if forcar:
@@ -126,9 +134,14 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
         if caminho == "/api/nuvem/testar":
             return nuvem.testar_conexao(corpo)
         if caminho == "/api/nuvem/salvar":
-            return nuvem.salvar_config_nuvem(corpo)
+            return nuvem.salvar_conexao(corpo)
+        if caminho == "/api/nuvem/excluir":
+            return nuvem.excluir_conexao(str(corpo.get("id") or ""))
         if caminho == "/api/nuvem/ativar":
-            dados = nuvem.ativar(bool(corpo.get("ativa")))
+            alvo = corpo.get("id") or ("local" if corpo.get("ativa") is False else None)
+            if not alvo:
+                raise ValueError("Informe a conexão (id) ou \"local\".")
+            dados = nuvem.ativar(str(alvo))
             invalidar_cache()
             return dados
         if caminho == "/api/escrita":
@@ -192,11 +205,14 @@ def principal() -> None:
     env = carregar_env()
     porta = int(env["WEB_PORTA"])
     server = ThreadingHTTPServer((ENDERECO, porta), ManipuladorConsulta)
+    print("[consulta] abrindo a última conexão usada…", flush=True)
+    banco_inicial = nuvem.restaurar_ultima()
     faixa = (
         "=" * 50
         + "\n Consulta externa"
         + f"\n http://{ENDERECO}:{porta}"
-        + f"\n Banco: {env['BANCO_CONSULTA']} no container {env['CONTAINER']} (porta {env['BANCO_PORTA']})"
+        + f"\n Banco local: {env['BANCO_CONSULTA']} no container {env['CONTAINER']} (porta {env['BANCO_PORTA']})"
+        + f"\n Em uso: {banco_inicial}"
         + "\n Ctrl+C para encerrar"
         + "\n"
         + "=" * 50

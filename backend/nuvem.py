@@ -1,20 +1,26 @@
-"""Conexão opcional com um PostgreSQL externo ("nuvem"), alternável com o banco local.
+"""Conexões opcionais com PostgreSQL externos ("nuvem"), alternáveis com o banco local.
 
-O estado (banco ativo e escrita ligada) fica só na memória do servidor: ao reiniciar volta ao banco
-local, em modo somente consulta. Os dados da conexão ficam em nuvem.env (local, nunca versionar).
-A senha nunca é devolvida para a página; o status informa apenas se existe uma salva.
+As conexões ficam em nuvem.json (local, nunca versionar), com a última usada (`ultima`): ao iniciar,
+o servidor reabre essa conexão (restaurar_ultima). Um nuvem.env antigo vira a primeira conexão do
+nuvem.json e fica intacto como cópia. A senha nunca é devolvida para a página.
+
+Em memória ficam o banco ativo e a escrita ligada (começa desligada e desliga a cada troca).
 
 Arquivo igual nos dois projetos (ERD local e consulta-externa); cada um chama configurar() no
 consulta.py com o caminho do nuvem.env, os parâmetros do banco local e a regra de escrita.
 """
 from __future__ import annotations
 
+import json
+import os
 import threading
+import uuid
 from pathlib import Path
 from typing import Any, Callable
 
 MODOS_SSL = ("require", "prefer", "disable", "verify-ca", "verify-full")
-CHAVES_ARQUIVO = {
+CAMPOS = ("host", "porta", "banco", "usuario", "senha", "sslmode")
+CHAVES_LEGADO = {
     "host": "NUVEM_HOST",
     "porta": "NUVEM_PORTA",
     "banco": "NUVEM_BANCO",
@@ -22,13 +28,16 @@ CHAVES_ARQUIVO = {
     "senha": "NUVEM_SENHA",
     "sslmode": "NUVEM_SSLMODE",
 }
+LOCAL = "local"
 TEMPO_CONEXAO_SEG = 8
 TAMANHO_MAX_CAMPO = 255
+TAMANHO_MAX_NOME = 80
 
 _trava = threading.RLock()
-_estado: dict[str, Any] = {"ativa": False, "escrita_ativa": False, "parametros": None}
+_estado: dict[str, Any] = {"ativa_id": None, "escrita_ativa": False, "parametros": None, "aviso": ""}
 _config: dict[str, Any] = {
     "arquivo": None,
+    "arquivo_legado": None,
     "parametros_locais": None,
     "escrita_permitida": lambda: False,
     "preenchimento": None,
@@ -36,18 +45,22 @@ _config: dict[str, Any] = {
 
 
 def configurar(
-    arquivo: Path,
+    arquivo_legado: Path,
     parametros_locais: Callable[[], dict[str, Any]],
     escrita_permitida: Callable[[], bool],
     preenchimento: Callable[[], dict[str, Any] | None] | None = None,
 ) -> None:
+    arquivo_legado = Path(arquivo_legado)
     _config.update({
-        "arquivo": Path(arquivo),
+        "arquivo": arquivo_legado.with_name("nuvem.json"),
+        "arquivo_legado": arquivo_legado,
         "parametros_locais": parametros_locais,
         "escrita_permitida": escrita_permitida,
         "preenchimento": preenchimento,
     })
 
+
+# ---------- arquivo ----------
 
 def _tirar_aspas(valor: str) -> str:
     valor = valor.strip()
@@ -56,8 +69,8 @@ def _tirar_aspas(valor: str) -> str:
     return valor
 
 
-def _ler_arquivo() -> dict[str, str]:
-    arquivo = _config["arquivo"]
+def _ler_legado() -> dict[str, str]:
+    arquivo = _config["arquivo_legado"]
     if not arquivo or not arquivo.is_file():
         return {}
     brutos: dict[str, str] = {}
@@ -66,46 +79,78 @@ def _ler_arquivo() -> dict[str, str]:
             continue
         chave, valor = linha.split("=", 1)
         brutos[chave.strip()] = _tirar_aspas(valor)
-    dados = {campo: brutos.get(chave, "") for campo, chave in CHAVES_ARQUIVO.items()}
+    dados = {campo: brutos.get(chave, "") for campo, chave in CHAVES_LEGADO.items()}
     return dados if dados["host"] else {}
 
 
-def _gravar_arquivo(dados: dict[str, Any]) -> None:
+def _novo_id() -> str:
+    return uuid.uuid4().hex[:10]
+
+
+def _ler_dados() -> dict[str, Any]:
+    """{"conexoes": [...], "ultima": "local" | id}. Sem nuvem.json, migra o nuvem.env para ele."""
+    with _trava:
+        arquivo = _config["arquivo"]
+        if arquivo and arquivo.is_file():
+            try:
+                dados = json.loads(arquivo.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError) as excecao:
+                raise RuntimeError(f"Não foi possível ler {arquivo.name}: {excecao}. "
+                                   "O arquivo não foi alterado; corrija-o ou renomeie-o.") from excecao
+            conexoes = [c for c in dados.get("conexoes") or []
+                        if isinstance(c, dict) and c.get("id") and c.get("host")]
+            return {"conexoes": conexoes, "ultima": dados.get("ultima") or LOCAL}
+        legado = _ler_legado()
+        if not legado:
+            return {"conexoes": [], "ultima": LOCAL}
+        conexao = {"id": _novo_id(), "nome": f"{legado['banco']}@{legado['host']}", **legado}
+        conexao["porta"] = conexao["porta"] or "5432"
+        conexao["sslmode"] = conexao["sslmode"] or "require"
+        # Quem salvou no nuvem.env já se conectou uma vez: reabre na nuvem. O nuvem.env fica como cópia.
+        registro = {"conexoes": [conexao], "ultima": conexao["id"]}
+        _gravar_dados(registro)
+        return registro
+
+
+def _gravar_dados(dados: dict[str, Any]) -> None:
     arquivo = _config["arquivo"]
     if not arquivo:
-        raise RuntimeError("Arquivo da conexão nuvem não configurado.")
-    linhas = [
-        "# Conexão do botão Consulta Nuvem. Arquivo local: NUNCA versionar nem compartilhar.",
-        *(f"{chave}={dados.get(campo, '')}" for campo, chave in CHAVES_ARQUIVO.items()),
-        "",
-    ]
-    arquivo.write_text("\n".join(linhas), encoding="utf-8")
+        raise RuntimeError("Arquivo das conexões da nuvem não configurado.")
+    conteudo = {
+        "aviso": "Conexões do botão Consulta Nuvem. Arquivo local com senhas: NUNCA versionar nem compartilhar.",
+        "conexoes": dados["conexoes"],
+        "ultima": dados.get("ultima") or LOCAL,
+    }
+    temporario = arquivo.with_name(arquivo.name + ".tmp")
+    temporario.write_text(json.dumps(conteudo, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temporario, arquivo)
 
 
-def carregar_config_nuvem() -> dict[str, Any]:
-    """Conexão salva no nuvem.env; sem arquivo, usa o pré-preenchimento do projeto (se houver)."""
-    dados = _ler_arquivo()
-    if dados:
-        dados["origem"] = "arquivo"
-        return dados
+def _achar(dados: dict[str, Any], id_conexao: str) -> dict[str, Any] | None:
+    return next((c for c in dados["conexoes"] if c["id"] == id_conexao), None)
+
+
+def _sugestao_preenchimento() -> dict[str, str]:
     preencher = _config["preenchimento"]
-    if preencher:
-        try:
-            sugestao = preencher() or {}
-        except Exception:  # noqa: BLE001 — pré-preenchimento é só conveniência
-            sugestao = {}
-        if sugestao.get("host"):
-            dados = {campo: str(sugestao.get(campo) or "") for campo in CHAVES_ARQUIVO}
-            dados["origem"] = "preenchimento"
-            return dados
-    return {}
+    if not preencher:
+        return {}
+    try:
+        sugestao = preencher() or {}
+    except Exception:  # noqa: BLE001 — pré-preenchimento é só conveniência
+        return {}
+    if not sugestao.get("host"):
+        return {}
+    return {campo: str(sugestao.get(campo) or "") for campo in CAMPOS}
 
 
-def _validar(dados: dict[str, Any]) -> dict[str, Any]:
+# ---------- validação e conexão ----------
+
+def _validar(dados: dict[str, Any], dados_salvos: dict[str, Any] | None = None) -> dict[str, Any]:
     if not isinstance(dados, dict):
         raise ValueError("Dados da conexão inválidos.")
-    limpo = {campo: str(dados.get(campo) or "").strip() for campo in CHAVES_ARQUIVO}
+    limpo = {campo: str(dados.get(campo) or "").strip() for campo in CAMPOS}
     limpo["senha"] = str(dados.get("senha") or "")
+    limpo["nome"] = str(dados.get("nome") or "").strip()
     for campo, rotulo in (("host", "Host"), ("banco", "Banco"), ("usuario", "Usuário")):
         if not limpo[campo]:
             raise ValueError(f"Informe o campo {rotulo}.")
@@ -114,6 +159,8 @@ def _validar(dados: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"Campo {campo} grande demais.")
         if any(c in valor for c in "\r\n"):
             raise ValueError(f"Campo {campo} não pode ter quebra de linha.")
+    if len(limpo["nome"]) > TAMANHO_MAX_NOME:
+        raise ValueError(f"Nome da conexão com mais de {TAMANHO_MAX_NOME} caracteres.")
     if any(c.isspace() for c in limpo["host"]):
         raise ValueError("O Host não pode ter espaços.")
     try:
@@ -127,12 +174,16 @@ def _validar(dados: dict[str, Any]) -> dict[str, Any]:
     if limpo["sslmode"] not in MODOS_SSL:
         raise ValueError("Modo SSL inválido.")
     if not limpo["senha"]:
-        salva = carregar_config_nuvem()
-        mesma_conexao = all(salva.get(c) == limpo[c] for c in ("host", "porta", "banco", "usuario"))
-        if salva.get("senha") and mesma_conexao:
-            limpo["senha"] = salva["senha"]
+        if dados_salvos and dados_salvos.get("senha"):
+            limpo["senha"] = dados_salvos["senha"]
+        else:
+            sugestao = _sugestao_preenchimento()
+            mesma = all(sugestao.get(c) == limpo[c] for c in ("host", "porta", "banco", "usuario"))
+            if sugestao.get("senha") and mesma:
+                limpo["senha"] = sugestao["senha"]
     if not limpo["senha"]:
         raise ValueError("Informe a Senha.")
+    limpo["nome"] = limpo["nome"] or f"{limpo['banco']}@{limpo['host']}"
     return limpo
 
 
@@ -185,8 +236,7 @@ def _conectar(dados: dict[str, Any]):
     return conexao
 
 
-def testar_conexao(dados: dict[str, Any]) -> dict[str, Any]:
-    limpo = _validar(dados)
+def _testar(limpo: dict[str, Any]) -> dict[str, Any]:
     conexao = _conectar(limpo)
     try:
         with conexao.cursor() as cursor:
@@ -197,30 +247,112 @@ def testar_conexao(dados: dict[str, Any]) -> dict[str, Any]:
     return {"banco": banco, "usuario": usuario, "versao": versao}
 
 
-def salvar_config_nuvem(dados: dict[str, Any]) -> dict[str, Any]:
+# ---------- operações usadas pelas rotas ----------
+
+def testar_conexao(dados: dict[str, Any]) -> dict[str, Any]:
     with _trava:
-        if _estado["ativa"]:
-            raise ValueError("Volte ao banco local antes de alterar a conexão da nuvem.")
-        _gravar_arquivo(_validar(dados))
+        salva = _achar(_ler_dados(), str(dados.get("id") or "")) if isinstance(dados, dict) else None
+    return _testar(_validar(dados, salva))
+
+
+def salvar_conexao(dados: dict[str, Any]) -> dict[str, Any]:
+    with _trava:
+        registro = _ler_dados()
+        id_conexao = str(dados.get("id") or "") if isinstance(dados, dict) else ""
+        salva = _achar(registro, id_conexao) if id_conexao else None
+        if id_conexao and not salva:
+            raise ValueError("Conexão não encontrada (pode ter sido excluída).")
+        if salva and _estado["ativa_id"] == id_conexao:
+            raise ValueError("Esta conexão está em uso. Volte ao banco local antes de alterá-la.")
+        limpo = _validar(dados, salva)
+        if salva:
+            salva.update({campo: limpo[campo] for campo in (*CAMPOS, "nome")})
+        else:
+            registro["conexoes"].append({"id": _novo_id(), "nome": limpo["nome"],
+                                         **{campo: limpo[campo] for campo in CAMPOS}})
+        _gravar_dados(registro)
     return status()
 
 
+def excluir_conexao(id_conexao: str) -> dict[str, Any]:
+    with _trava:
+        registro = _ler_dados()
+        if not _achar(registro, id_conexao):
+            raise ValueError("Conexão não encontrada.")
+        if _estado["ativa_id"] == id_conexao:
+            raise ValueError("Esta conexão está em uso. Volte ao banco local antes de excluí-la.")
+        registro["conexoes"] = [c for c in registro["conexoes"] if c["id"] != id_conexao]
+        if registro["ultima"] == id_conexao:
+            registro["ultima"] = LOCAL
+        _gravar_dados(registro)
+    return status()
+
+
+def _gravar_ultima(registro: dict[str, Any], alvo: str) -> None:
+    if registro["ultima"] == alvo:
+        return
+    if not registro["conexoes"] and not (_config["arquivo"] and _config["arquivo"].is_file()):
+        return
+    registro["ultima"] = alvo
+    _gravar_dados(registro)
+
+
+def ativar(id_conexao: str | None) -> dict[str, Any]:
+    alvo = str(id_conexao or LOCAL)
+    with _trava:
+        registro = _ler_dados()
+        conexao = None if alvo == LOCAL else _achar(registro, alvo)
+        if alvo != LOCAL and not conexao:
+            raise ValueError("Conexão não encontrada. Salve-a em Consulta Nuvem.")
+    if conexao:
+        _testar(conexao)
+    with _trava:
+        if conexao:
+            _estado.update({"ativa_id": alvo, "escrita_ativa": False, "parametros": _parametros_psycopg(conexao)})
+        else:
+            _estado.update({"ativa_id": None, "escrita_ativa": False, "parametros": None})
+        _gravar_ultima(_ler_dados(), alvo)
+    return status()
+
+
+def restaurar_ultima() -> str:
+    """Reabre a última conexão usada; se falhar, fica no banco local e guarda um aviso para a página."""
+    try:
+        registro = _ler_dados()
+    except RuntimeError as excecao:
+        _estado["aviso"] = str(excecao)
+        return _estado["aviso"]
+    alvo = registro["ultima"]
+    conexao = _achar(registro, alvo) if alvo != LOCAL else None
+    if not conexao:
+        return "Banco local"
+    try:
+        ativar(alvo)
+        return f"Nuvem: {conexao['nome']}"
+    except Exception as excecao:  # noqa: BLE001 — sem a nuvem, a ferramenta continua no banco local
+        motivo = str(excecao).splitlines()[0] if str(excecao) else type(excecao).__name__
+        _estado["aviso"] = f"Não foi possível reabrir a conexão {conexao['nome']}: {motivo} Aberto no banco local."
+        return _estado["aviso"]
+
+
+# ---------- estado ----------
+
 def ativa() -> bool:
-    return bool(_estado["ativa"])
+    return _estado["ativa_id"] is not None
 
 
 def chave_conexao() -> str:
     with _trava:
-        if not _estado["ativa"] or not _estado["parametros"]:
-            return "local"
+        if not _estado["ativa_id"] or not _estado["parametros"]:
+            return LOCAL
         p = _estado["parametros"]
-        return f"nuvem:{p['host']}:{p['port']}/{p['dbname']}"
+        return f"nuvem:{_estado['ativa_id']}:{p['host']}:{p['port']}/{p['dbname']}"
 
 
 def parametros_ativos() -> dict[str, Any]:
     """Parâmetros do psycopg2 do banco ativo (local ou nuvem)."""
     with _trava:
-        if _estado["ativa"] and _estado["parametros"]:
+        if _estado["ativa_id"] and _estado["parametros"]:
             return dict(_estado["parametros"])
     locais = _config["parametros_locais"]
     if not locais:
@@ -231,25 +363,11 @@ def parametros_ativos() -> dict[str, Any]:
 def conectar_ativa():
     """Conexão somente leitura com o banco da nuvem ativo (usada pelo catálogo)."""
     with _trava:
-        p = dict(_estado["parametros"]) if _estado["ativa"] and _estado["parametros"] else None
+        p = dict(_estado["parametros"]) if _estado["ativa_id"] and _estado["parametros"] else None
     if not p:
         raise RuntimeError("O banco da nuvem não está ativo.")
     return _conectar({"host": p["host"], "porta": p["port"], "banco": p["dbname"],
                       "usuario": p["user"], "senha": p["password"], "sslmode": p["sslmode"]})
-
-
-def ativar(ligar: bool) -> dict[str, Any]:
-    if ligar:
-        salvos = _ler_arquivo()
-        if not salvos:
-            raise ValueError("Salve a conexão em Consulta Nuvem antes de abrir o banco na nuvem.")
-        testar_conexao(salvos)
-        with _trava:
-            _estado.update({"ativa": True, "escrita_ativa": False, "parametros": _parametros_psycopg(salvos)})
-    else:
-        with _trava:
-            _estado.update({"ativa": False, "escrita_ativa": False, "parametros": None})
-    return status()
 
 
 def escrita_permitida() -> bool:
@@ -271,17 +389,47 @@ def definir_escrita(ligar: bool) -> dict[str, Any]:
     return status()
 
 
-def status() -> dict[str, Any]:
-    salvos = carregar_config_nuvem()
+def _publica(conexao: dict[str, Any]) -> dict[str, Any]:
     return {
-        "ativa": ativa(),
-        "configurada": salvos.get("origem") == "arquivo",
-        "host": salvos.get("host", ""),
-        "porta": salvos.get("porta", "") or "5432",
-        "banco": salvos.get("banco", ""),
-        "usuario": salvos.get("usuario", ""),
-        "sslmode": salvos.get("sslmode", "") or "require",
-        "tem_senha": bool(salvos.get("senha")),
+        "id": conexao["id"],
+        "nome": conexao.get("nome") or f"{conexao['banco']}@{conexao['host']}",
+        "host": conexao["host"],
+        "porta": conexao.get("porta") or "5432",
+        "banco": conexao["banco"],
+        "usuario": conexao["usuario"],
+        "sslmode": conexao.get("sslmode") or "require",
+        "tem_senha": bool(conexao.get("senha")),
+    }
+
+
+def status(consumir_aviso: bool = False) -> dict[str, Any]:
+    erro_arquivo = ""
+    try:
+        registro = _ler_dados()
+    except RuntimeError as excecao:
+        registro, erro_arquivo = {"conexoes": [], "ultima": LOCAL}, str(excecao)
+    conexoes = [_publica(c) for c in registro["conexoes"]]
+    id_ativa = _estado["ativa_id"]
+    ativa_publica = next((c for c in conexoes if c["id"] == id_ativa), None)
+    if id_ativa and not ativa_publica and _estado["parametros"]:
+        p = _estado["parametros"]
+        ativa_publica = {"id": id_ativa, "nome": f"{p['dbname']}@{p['host']}", "host": p["host"],
+                         "porta": str(p["port"]), "banco": p["dbname"]}
+    preenchimento = None
+    if not conexoes:
+        sugestao = _sugestao_preenchimento()
+        if sugestao:
+            preenchimento = {**{c: sugestao[c] for c in CAMPOS if c != "senha"}, "tem_senha": bool(sugestao["senha"])}
+    aviso = erro_arquivo or _estado["aviso"]
+    if consumir_aviso:
+        _estado["aviso"] = ""
+    return {
+        "ativa": id_ativa is not None,
+        "conexao_ativa": id_ativa or LOCAL,
+        "ativa_dados": ativa_publica,
+        "conexoes": conexoes,
+        "preenchimento": preenchimento,
         "escrita_ativa": escrita_ativa(),
         "escrita_permitida": escrita_permitida(),
+        "aviso": aviso if consumir_aviso else "",
     }
