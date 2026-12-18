@@ -241,6 +241,58 @@ aside h2, #detail h2 {
   margin-bottom: 10px;
 }
 
+.table-search-wrap {
+  position: relative;
+  width: 240px;
+}
+
+.table-search-wrap #table-search {
+  margin-bottom: 0;
+}
+
+.table-search-list {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  z-index: 40;
+}
+
+.table-search-list.aberta {
+  display: block;
+}
+
+.table-search-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.table-search-item:hover,
+.table-search-item.ativo {
+  background: #233247;
+}
+
+.table-search-item .tipo {
+  font-family: system-ui, sans-serif;
+  font-size: 10px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
 #canvas-wrap {
   position: relative;
   overflow: hidden;
@@ -397,10 +449,13 @@ li.CodeMirror-hint-active .hint-kind { color: #e0e7ff; }
 #sql-result {
   flex: 1;
   overflow: auto;
-  padding: 0 12px 12px;
+  padding: 0 12px 12px 0;
 }
 
-#sql-result .muted { color: var(--muted); font-size: 13px; }
+#sql-result .muted { color: var(--muted); font-size: 13px; margin-left: 12px; }
+#sql-result .sql-error,
+#sql-result .sql-ok,
+#sql-result .grid-more { margin-left: 12px; }
 
 .sql-error {
   color: #fecaca;

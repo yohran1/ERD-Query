@@ -20,6 +20,7 @@
     listaEsquemas: document.getElementById("schema-list"),
     busca: document.getElementById("search"),
     buscaTabela: document.getElementById("table-search"),
+    listaBuscaTabela: document.getElementById("table-search-list"),
     detalhe: document.getElementById("detail-body"),
     vazio: document.getElementById("empty"),
     carregando: document.getElementById("loading"),
@@ -254,7 +255,7 @@
     return grafo;
   }
 
-  function mostrarDetalhe(tabela) {
+  function mostrarDetalhe(tabela, relacoesPersonalizadas) {
     if (!tabela) return;
     definirDetalheRecolhido(false);
     const itensColunas = (tabela.columns || [])
@@ -277,7 +278,7 @@
       })
       .join("");
 
-    const relacoes = (ultimosDados?.relationships || [])
+    const relacoes = (relacoesPersonalizadas || ultimosDados?.relationships || [])
       .filter((r) => r.from_table === tabela.id || r.to_table === tabela.id)
       .map((r) => {
         const direcao = r.from_table === tabela.id ? "sai" : "entra";
@@ -916,6 +917,7 @@
   });
   elementos.btnMontar.addEventListener("click", () => montarDiagrama(false));
   elementos.btnAtualizar.addEventListener("click", async () => {
+    cacheEsquemaDetalhe.clear();
     await carregarMetaEEsquemas(true);
     if (esquemasSelecionados().length) await montarDiagrama(true);
   });
@@ -923,20 +925,184 @@
     if (grafo) grafo.fit(undefined, 40);
   });
 
-  elementos.buscaTabela.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || !grafo) return;
-    const q = elementos.buscaTabela.value.trim().toLowerCase();
+  // Busca "Ir para tabela..." com sugestoes de esquemas e tabelas do banco conectado.
+  const cacheEsquemaDetalhe = new Map();
+  let sugestoesBusca = [];
+  let indiceSugestaoAtiva = -1;
+
+  function fecharSugestoesTabela() {
+    sugestoesBusca = [];
+    indiceSugestaoAtiva = -1;
+    elementos.listaBuscaTabela.classList.remove("aberta");
+    elementos.listaBuscaTabela.innerHTML = "";
+  }
+
+  function destacarSugestao(novoIndice) {
+    const itens = elementos.listaBuscaTabela.querySelectorAll(".table-search-item");
+    if (!itens.length) { indiceSugestaoAtiva = -1; return; }
+    indiceSugestaoAtiva = (novoIndice + itens.length) % itens.length;
+    itens.forEach((el, i) => el.classList.toggle("ativo", i === indiceSugestaoAtiva));
+    itens[indiceSugestaoAtiva].scrollIntoView({ block: "nearest" });
+  }
+
+  async function obterDetalheTabela(idTabela) {
+    const alvoLower = idTabela.toLowerCase();
+    const doDiagrama = (ultimosDados?.tables || []).find((t) => t.id.toLowerCase() === alvoLower);
+    if (doDiagrama) return { tabela: doDiagrama, relacoes: ultimosDados?.relationships || [] };
+
+    const ponto = idTabela.indexOf(".");
+    if (ponto < 0) return null;
+    const esquema = idTabela.slice(0, ponto);
+    let dadosEsq = cacheEsquemaDetalhe.get(esquema);
+    if (!dadosEsq) {
+      const resp = await chamarApi(`/api/schema?schemas=${encodeURIComponent(esquema)}`);
+      dadosEsq = resp.data;
+      cacheEsquemaDetalhe.set(esquema, dadosEsq);
+    }
+    const tabela = (dadosEsq?.tables || []).find((t) => t.id.toLowerCase() === alvoLower);
+    return tabela ? { tabela, relacoes: dadosEsq.relationships || [] } : null;
+  }
+
+  async function abrirTabelaPesquisada(texto) {
+    const q = (texto || "").trim().toLowerCase();
     if (!q) return;
-    const achada = grafo.nodes().filter((n) => n.id().toLowerCase().includes(q));
-    if (!achada.length) {
-      alert("Tabela não encontrada no diagrama atual.");
+    fecharSugestoesTabela();
+    const abaSqlAtiva = document.getElementById("panel-sql").classList.contains("active");
+
+    if (!abaSqlAtiva && grafo) {
+      const achada = grafo.nodes().filter((n) => n.id().toLowerCase() === q);
+      const alvo = achada.length ? achada[0] : grafo.nodes().filter((n) => n.id().toLowerCase().includes(q))[0];
+      if (alvo) {
+        grafo.animate({ center: { eles: alvo }, zoom: Math.max(grafo.zoom(), 1) }, { duration: 300 });
+        grafo.nodes().unselect();
+        alvo.select();
+        mostrarDetalhe(alvo.data("table"));
+        return;
+      }
+    }
+
+    // Na aba Consulta SQL (ou se a tabela nao estiver no diagrama atual), busca metadados e abre o Detalhe sem trocar de aba.
+    let idExato = q;
+    if (!q.includes(".")) {
+      const cat = await carregarAutocomplete(false);
+      if (cat) {
+        for (const esq of Object.keys(cat)) {
+          const tab = Object.keys(cat[esq] || {}).find((t) => t.toLowerCase() === q || t.toLowerCase().includes(q));
+          if (tab) { idExato = `${esq}.${tab}`; break; }
+        }
+      }
+    }
+    try {
+      const detalhe = await obterDetalheTabela(idExato);
+      if (detalhe) {
+        mostrarDetalhe(detalhe.tabela, detalhe.relacoes);
+        return;
+      }
+    } catch (err) {
+      alert(`Erro ao buscar detalhes da tabela: ${err.message}`);
       return;
     }
-    const alvo = achada[0];
-    grafo.animate({ center: { eles: alvo }, zoom: Math.max(grafo.zoom(), 1) }, { duration: 300 });
-    grafo.nodes().unselect();
-    alvo.select();
-    mostrarDetalhe(alvo.data("table"));
+    alert(abaSqlAtiva ? "Tabela não encontrada no banco conectado." : "Tabela não encontrada no diagrama atual.");
+  }
+
+  async function atualizarSugestoesTabela() {
+    const valor = elementos.buscaTabela.value.trim();
+    const cat = await carregarAutocomplete(false);
+    if (!cat) { fecharSugestoesTabela(); return; }
+
+    const ponto = valor.indexOf(".");
+    const itens = [];
+    if (ponto < 0) {
+      const prefixo = valor.toLowerCase();
+      const esquemas = Object.keys(cat)
+        .filter((e) => !prefixo || e.toLowerCase().includes(prefixo))
+        .sort((a, b) => {
+          const aIni = a.toLowerCase().startsWith(prefixo) ? 0 : 1;
+          const bIni = b.toLowerCase().startsWith(prefixo) ? 0 : 1;
+          return aIni - bIni || a.localeCompare(b);
+        });
+      for (const esq of esquemas.slice(0, 60)) {
+        const qtd = Object.keys(cat[esq] || {}).length;
+        itens.push({ tipo: "esquema", texto: esq, rotulo: `${qtd} tab.` });
+      }
+    } else {
+      const esqDig = valor.slice(0, ponto).toLowerCase();
+      const tabDig = valor.slice(ponto + 1).toLowerCase();
+      const esqReal = Object.keys(cat).find((e) => e.toLowerCase() === esqDig);
+      if (esqReal) {
+        const tabelas = Object.keys(cat[esqReal] || {})
+          .filter((t) => !tabDig || t.toLowerCase().includes(tabDig))
+          .sort((a, b) => {
+            const aIni = a.toLowerCase().startsWith(tabDig) ? 0 : 1;
+            const bIni = b.toLowerCase().startsWith(tabDig) ? 0 : 1;
+            return aIni - bIni || a.localeCompare(b);
+          });
+        for (const tab of tabelas.slice(0, 80)) {
+          itens.push({ tipo: "tabela", texto: `${esqReal}.${tab}`, rotulo: "tabela" });
+        }
+      }
+    }
+
+    if (!itens.length) { fecharSugestoesTabela(); return; }
+    sugestoesBusca = itens;
+    indiceSugestaoAtiva = -1;
+    elementos.listaBuscaTabela.innerHTML = itens
+      .map((it, idx) => `<div class="table-search-item" data-idx="${idx}"><span>${escaparHtml(it.texto)}</span><span class="tipo">${escaparHtml(it.rotulo)}</span></div>`)
+      .join("");
+    elementos.listaBuscaTabela.classList.add("aberta");
+  }
+
+  function selecionarSugestao(item) {
+    if (!item) return;
+    if (item.tipo === "esquema") {
+      elementos.buscaTabela.value = `${item.texto}.`;
+      elementos.buscaTabela.focus();
+      atualizarSugestoesTabela();
+      return;
+    }
+    elementos.buscaTabela.value = item.texto;
+    abrirTabelaPesquisada(item.texto);
+  }
+
+  elementos.buscaTabela.addEventListener("input", () => atualizarSugestoesTabela());
+  elementos.buscaTabela.addEventListener("focus", () => {
+    if (elementos.buscaTabela.value.trim() || !elementos.listaBuscaTabela.classList.contains("aberta")) {
+      atualizarSugestoesTabela();
+    }
+  });
+  elementos.buscaTabela.addEventListener("keydown", (e) => {
+    const aberta = elementos.listaBuscaTabela.classList.contains("aberta");
+    if (e.key === "ArrowDown" && aberta) {
+      e.preventDefault();
+      destacarSugestao(indiceSugestaoAtiva + 1);
+      return;
+    }
+    if (e.key === "ArrowUp" && aberta) {
+      e.preventDefault();
+      destacarSugestao(indiceSugestaoAtiva <= 0 ? sugestoesBusca.length - 1 : indiceSugestaoAtiva - 1);
+      return;
+    }
+    if (e.key === "Escape" && aberta) {
+      fecharSugestoesTabela();
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (aberta && indiceSugestaoAtiva >= 0 && sugestoesBusca[indiceSugestaoAtiva]) {
+        selecionarSugestao(sugestoesBusca[indiceSugestaoAtiva]);
+        return;
+      }
+      abrirTabelaPesquisada(elementos.buscaTabela.value);
+    }
+  });
+  elementos.listaBuscaTabela.addEventListener("mousedown", (e) => {
+    const itemEl = e.target.closest(".table-search-item");
+    if (!itemEl) return;
+    e.preventDefault();
+    selecionarSugestao(sugestoesBusca[Number(itemEl.dataset.idx)]);
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".table-search-wrap")) fecharSugestoesTabela();
   });
 
   carregarMetaEEsquemas(false);
