@@ -24,6 +24,7 @@ Constantes e estado: `elementos` (referências do DOM), `grafo` (Cytoscape), `ul
 | Esquemas | `carregarMetaEEsquemas`, `renderizarListaEsquemas`, `esquemasSelecionados` | `/api/meta`, `/api/schemas` |
 | Diagrama | `montarDiagrama`, `montarGrafo`, `garantirGrafo`, `htmlCartao`, `alturaNo`, `rotuloCardinalidade` | `/api/schema` |
 | Detalhe | `mostrarDetalhe`, `definirDetalheRecolhido`, `visualizarTabela` (Ver dados) | `/api/preview` |
+| Busca (lupa) | `atualizarSugestoesTabela`, `abrirTabelaPesquisada`, `obterDetalheTabela` (esquemas → `esquema.` → tabelas; mantém aba Consulta SQL) | `/api/autocomplete`, `/api/schema` |
 | Autocomplete | `carregarAutocomplete`, `sugestaoSql`, `tabelasNaConsulta`, `acharTabela`, `itemSugestao` | `/api/autocomplete` |
 | Consulta SQL | `executarConsulta`, `renderizarResultado`, `renderizarErro`, `celulaCabecalho`, `formatarCelula` | `/api/query` |
 | Colunas | `ativarRedimensionamento`, `larguraNatural` (arrastar a alça `.redimensionador`; duplo clique ajusta) | — |

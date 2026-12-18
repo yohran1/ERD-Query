@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.css" />
-  <link rel="stylesheet" href="/style.css?v=10" />
+  <link rel="stylesheet" href="/style.css?v=11" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.js"></script>
@@ -28,7 +28,10 @@
       </div>
       <div id="meta">Carregando…</div>
       <div class="actions">
-        <input id="table-search" type="search" placeholder="Ir para tabela…" />
+        <div class="table-search-wrap">
+          <input id="table-search" type="search" placeholder="Ir para tabela…" autocomplete="off" />
+          <div id="table-search-list" class="table-search-list"></div>
+        </div>
         <button type="button" id="btn-refresh" class="secondary" title="Relê o catálogo do banco">Atualizar</button>
         <button type="button" id="btn-fit" class="secondary">Enquadrar</button>
         <button type="button" id="btn-load">Montar diagrama</button>
@@ -89,6 +92,6 @@
 
     <button type="button" id="btn-open-detail" title="Abrir painel Detalhe">‹ Detalhe</button>
   </div>
-  <script src="/app.js?v=10"></script>
+  <script src="/app.js?v=11"></script>
 </body>
 </html>
