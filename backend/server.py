@@ -1,4 +1,4 @@
-"""Servidor HTTP local da consulta externa (porta do .env, padrão 5056). Somente leitura."""
+"""Servidor HTTP local da consulta externa (porta do .env, padrão 5056). Somente leitura por padrão."""
 from __future__ import annotations
 
 import json
@@ -9,9 +9,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import nuvem
 from catalog import obter_meta, obter_esquema, invalidar_cache, listar_esquemas, listar_funcoes
 from config import carregar_env
-from consulta import ErroSql, _permite_escrita, executar_sql, obter_autocomplete, pre_visualizar_tabela
+from consulta import ErroSql, executar_sql, obter_autocomplete, pre_visualizar_tabela
 from export_xlsx import gerar_xlsx
 
 TITULO = "Consulta externa"
@@ -21,6 +22,7 @@ ESTATICOS = RAIZ / "static"
 ENDERECO = "127.0.0.1"
 TAMANHO_MAX_CORPO = 1_000_000
 TAMANHO_MAX_EXPORTACAO = 15_000_000
+TAMANHO_MAX_NUVEM = 10_000
 
 
 class ManipuladorConsulta(SimpleHTTPRequestHandler):
@@ -57,8 +59,17 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
                 if forcar:
                     invalidar_cache()
                 meta = obter_meta(forcar=forcar)
-                meta.update({"titulo": TITULO, "permite_escrita": _permite_escrita()})
+                meta.update({
+                    "titulo": TITULO,
+                    "permite_escrita": nuvem.escrita_ativa(),
+                    "escrita_ativa": nuvem.escrita_ativa(),
+                    "escrita_permitida": nuvem.escrita_permitida(),
+                    "conexao": "nuvem" if nuvem.ativa() else "local",
+                })
                 self._enviar_json({"ok": True, "meta": meta})
+                return
+            if caminho == "/api/nuvem/status":
+                self._enviar_json({"ok": True, "data": nuvem.status()})
                 return
             if caminho == "/api/autocomplete":
                 dados_autocomplete = obter_autocomplete(forcar=forcar)
@@ -101,9 +112,42 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
             traceback.print_exc()
             self._enviar_erro_json(500, str(excecao))
 
+    def _ler_corpo_json(self, tamanho_max: int) -> dict | None:
+        tamanho = int(self.headers.get("Content-Length") or 0)
+        if tamanho > tamanho_max:
+            self._enviar_erro_json(413, "Corpo da requisição grande demais.")
+            return None
+        corpo = json.loads(self.rfile.read(tamanho).decode("utf-8") or "{}")
+        if not isinstance(corpo, dict):
+            raise ValueError("Corpo da requisição inválido.")
+        return corpo
+
+    def _tratar_rota_nuvem(self, caminho: str, corpo: dict) -> dict | None:
+        if caminho == "/api/nuvem/testar":
+            return nuvem.testar_conexao(corpo)
+        if caminho == "/api/nuvem/salvar":
+            return nuvem.salvar_config_nuvem(corpo)
+        if caminho == "/api/nuvem/ativar":
+            dados = nuvem.ativar(bool(corpo.get("ativa")))
+            invalidar_cache()
+            return dados
+        if caminho == "/api/escrita":
+            return nuvem.definir_escrita(bool(corpo.get("ativa")))
+        return None
+
     def do_POST(self) -> None:  # noqa: N802
         caminho = urlparse(self.path).path
         try:
+            if caminho.startswith("/api/nuvem/") or caminho == "/api/escrita":
+                corpo = self._ler_corpo_json(TAMANHO_MAX_NUVEM)
+                if corpo is None:
+                    return
+                dados = self._tratar_rota_nuvem(caminho, corpo)
+                if dados is None:
+                    self._enviar_erro_json(404, "Rota não encontrada")
+                    return
+                self._enviar_json({"ok": True, "data": dados})
+                return
             if caminho == "/api/export-xlsx":
                 tamanho = int(self.headers.get("Content-Length") or 0)
                 if tamanho > TAMANHO_MAX_EXPORTACAO:

@@ -374,6 +374,122 @@ header .tab.active {
 #banner-escrita.escrita { background: #5c1f1f; color: #fecaca; }
 #banner-escrita.leitura { background: #1e3d28; color: #bbf7d0; }
 
+#btn-escrita.escrita-ativa { background: #9b2c2c; }
+
+/* ---------- Consulta Nuvem ---------- */
+
+.selo-conexao {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  color: var(--muted);
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.selo-conexao.nuvem {
+  color: #fde68a;
+  border-color: #b7791f;
+  background: rgba(183, 121, 31, 0.18);
+}
+
+#btn-abrir-nuvem[hidden],
+.modal-fundo[hidden] {
+  display: none;
+}
+
+#btn-nuvem.nuvem-ativa,
+#btn-abrir-nuvem.nuvem-ativa {
+  box-shadow: inset 0 0 0 2px #d69e2e;
+}
+
+.modal-fundo {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 8, 12, 0.65);
+}
+
+.modal-nuvem {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  padding: 18px 20px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+.modal-nuvem h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.modal-ajuda {
+  margin: 0 0 14px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.modal-ajuda code { color: var(--text); }
+
+#form-nuvem label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+#form-nuvem input,
+#form-nuvem select {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 13px;
+}
+
+#form-nuvem input:focus,
+#form-nuvem select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.modal-linha {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.nuvem-status {
+  min-height: 18px;
+  margin: 4px 0 12px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.nuvem-status.ok { color: #86efac; }
+.nuvem-status.erro { color: #fca5a5; }
+
+.modal-acoes {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
 .sql-hint-help {
   margin-left: auto;
   font-size: 11px;

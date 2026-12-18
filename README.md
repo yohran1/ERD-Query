@@ -11,7 +11,9 @@ container Docker e a página é servida por um servidor Python local em `http://
   **Ctrl+Enter** roda só a consulta onde está o cursor (separadas por `;` ou linha em branco), como no DBeaver;
   com texto selecionado, roda só a seleção. O autocomplete também sugere as funções do PostgreSQL com os argumentos.
   Somente leitura por padrão: `SELECT`, `WITH` e `EXPLAIN` funcionam; `UPDATE`, `DELETE`, `INSERT` e DDL são recusados pelo Postgres.
+  Com `PERMITIR_ESCRITA=true` no `.env`, o botão **Ativar escrita** libera alterações (com confirmação) e **Desativar escrita** volta a só consultas.
 - **Detalhe**: clique em uma tabela para ver colunas, PK e FK, e o botão **Ver dados** (primeiras 100 linhas).
+- **Consulta Nuvem**: conecta a página a um PostgreSQL externo (ex.: AWS RDS) e alterna entre ele e o banco local (ver seção 6).
 
 ## Requisitos
 
@@ -119,6 +121,28 @@ docker compose down -v
 
 Troque `DUMP_ARQUIVO` no `.env` e rode `docker compose up -d consulta-banco`.
 
+## 6. Consulta Nuvem (PostgreSQL externo)
+
+1. Clique em **Consulta Nuvem** (ao lado da busca "Ir para tabela…") e preencha Host, Porta, Banco,
+   Usuário, Senha e SSL (para AWS RDS use `require`).
+2. Clique em **Testar conexão**. Deu certo? Clique em **Salvar** (ele testa de novo antes de gravar).
+   Os dados ficam no arquivo `nuvem.env` na raiz do projeto, que está no `.gitignore` e **nunca deve
+   ser compartilhado** (tem a senha). A senha não volta para a página: para manter a salva, deixe o
+   campo em branco.
+3. Aparece o botão **Abrir banco nuvem** ao lado de **Montar diagrama**. Ao clicar, a página pergunta
+   se você quer abrir o banco da nuvem ou continuar no local. Confirmando, a tela inteira (esquemas,
+   diagrama, busca, autocomplete, Consulta SQL e Detalhe) passa a usar o banco da nuvem, e o selo no topo
+   mostra `Nuvem: banco@host`.
+4. Para voltar, clique de novo em **Abrir banco nuvem** e confirme **Voltar ao banco local**.
+
+- O diagrama e o autocomplete leem o banco da nuvem em modo somente leitura.
+- A aba Consulta SQL começa em somente consultas também na nuvem. **Ativar escrita** (só com
+  `PERMITIR_ESCRITA=true`) avisa que é o banco real; a escrita desliga a cada troca de banco.
+- Para alterar a conexão salva, volte antes ao banco local.
+- "Tempo esgotado" no teste geralmente significa que o seu IP não está liberado no firewall/grupo de
+  segurança do banco.
+- Ao reiniciar a página (`start-consulta`), ela volta ao banco local.
+
 ## Variáveis (`.env`)
 
 | Variável | Para quê |
@@ -129,7 +153,7 @@ Troque `DUMP_ARQUIVO` no `.env` e rode `docker compose up -d consulta-banco`.
 | `CONTAINER` | Nome do container (padrão `consulta-banco`) |
 | `BANCO_PORTA` / `WEB_PORTA` | 5436 (Postgres) / 5056 (página) |
 | `LIMITE_LINHAS` / `TIMEOUT_CONSULTA_MS` | Teto de linhas por consulta (500) e tempo máximo (30 s) |
-| `PERMITIR_ESCRITA` | `false` = somente leitura (padrão). `true` libera alterações no banco local |
+| `PERMITIR_ESCRITA` | `false` = somente leitura (padrão). `true` habilita o botão **Ativar escrita** (a escrita começa desligada) |
 
 Trocar `BANCO_CONSULTA` vale no botão **Atualizar**, sem reiniciar a página. Trocar portas ou
 `POSTGRES_*` exige `docker compose down` e `docker compose up -d consulta-banco`.
@@ -190,6 +214,7 @@ logs/               log da restauração
 docker-compose.yml  serviço do banco
 requirements.txt    dependências Python
 .env.example        modelo de configuração
+nuvem.env           conexão da Consulta Nuvem (criado pelo botão Salvar; não versionado)
 AGENTS.md           regras para IA/assistentes antes de alterar o código
 CONTEXTO.md         contexto de cada pasta (existe um em cada subpasta)
 ```

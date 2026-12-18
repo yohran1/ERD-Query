@@ -41,6 +41,17 @@
     aplicacao: document.getElementById("app"),
     btnFecharDetalhe: document.getElementById("btn-close-detail"),
     btnAbrirDetalhe: document.getElementById("btn-open-detail"),
+    seloConexao: document.getElementById("selo-conexao"),
+    btnNuvem: document.getElementById("btn-nuvem"),
+    btnAbrirNuvem: document.getElementById("btn-abrir-nuvem"),
+    btnEscrita: document.getElementById("btn-escrita"),
+    faixaEscrita: document.getElementById("banner-escrita"),
+    modalNuvem: document.getElementById("modal-nuvem"),
+    formNuvem: document.getElementById("form-nuvem"),
+    situacaoNuvem: document.getElementById("nuvem-status"),
+    btnNuvemTestar: document.getElementById("btn-nuvem-testar"),
+    btnNuvemSalvar: document.getElementById("btn-nuvem-salvar"),
+    btnNuvemCancelar: document.getElementById("btn-nuvem-cancelar"),
   };
 
   let ultimoResultado = null;
@@ -332,23 +343,30 @@
     nomesFuncoes = Array.from(mapa.keys()).sort();
   }
 
+  // Muda a cada troca local/nuvem: respostas atrasadas do banco anterior são descartadas.
+  let versaoBanco = 0;
+
   async function carregarAutocomplete(atualizar) {
     if (catalogo && !atualizar) return catalogo;
     if (carregandoCatalogo && !atualizar) return carregandoCatalogo;
-    carregandoCatalogo = chamarApi(`/api/autocomplete${atualizar ? "?refresh=1" : ""}`)
+    const versao = versaoBanco;
+    const promessa = chamarApi(`/api/autocomplete${atualizar ? "?refresh=1" : ""}`)
       .then((resposta) => {
+        if (versao !== versaoBanco) return catalogo;
         catalogo = resposta.data || {};
         indexarFuncoes(resposta.funcoes);
         return catalogo;
       })
       .catch(() => {
+        if (versao !== versaoBanco) return catalogo;
         catalogo = catalogo || {};
         return catalogo;
       })
       .finally(() => {
-        carregandoCatalogo = null;
+        if (carregandoCatalogo === promessa) carregandoCatalogo = null;
       });
-    return carregandoCatalogo;
+    carregandoCatalogo = promessa;
+    return promessa;
   }
 
   const PALAVRAS_SQL = (
@@ -1112,11 +1130,9 @@
         document.getElementById("titulo").textContent = m.titulo;
         document.title = m.titulo;
       }
-      const faixa = document.getElementById("banner-escrita");
-      faixa.className = m.permite_escrita ? "escrita" : "leitura";
-      faixa.textContent = m.permite_escrita
-        ? `ESCRITA LIBERADA - UPDATE/DELETE/INSERT/DDL são efetivados na hora no banco ${m.database}`
-        : `Somente leitura - banco ${m.database}`;
+      bancoAtual = m.database || "";
+      conexaoAtual = m.conexao || "local";
+      aplicarEstadoEscrita(!!m.escrita_ativa, m.escrita_permitida !== false);
       if (atualizar) carregarAutocomplete(true);
       const respostaEsquemas = await chamarApi(`/api/schemas${atualizar ? "?refresh=1" : ""}`);
       listaEsquemas = respostaEsquemas.schemas || [];
@@ -1361,5 +1377,223 @@
     if (!e.target.closest(".table-search-wrap")) fecharSugestoesTabela();
   });
 
+  // ---------- Consulta Nuvem: conexão externa e alternância banco local / nuvem ----------
+
+  let statusNuvem = null;
+  let bancoAtual = "";
+  let conexaoAtual = "local";
+  let escritaAtiva = false;
+
+  async function enviarJson(caminho, dados) {
+    const resposta = await fetch(caminho, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(dados || {}),
+    });
+    const corpoJson = await resposta.json().catch(() => ({}));
+    if (!resposta.ok || corpoJson.ok === false) throw new Error(corpoJson.error || `HTTP ${resposta.status}`);
+    return corpoJson;
+  }
+
+  function atualizarFaixaEscrita() {
+    const onde = conexaoAtual === "nuvem" ? " (nuvem)" : "";
+    elementos.faixaEscrita.className = escritaAtiva ? "escrita" : "leitura";
+    elementos.faixaEscrita.textContent = escritaAtiva
+      ? `ESCRITA ATIVA - UPDATE/DELETE/INSERT/DDL são efetivados na hora no banco ${bancoAtual}${onde}`
+      : `Somente consultas - banco ${bancoAtual}${onde}`;
+  }
+
+  function aplicarEstadoEscrita(ativa, permitida) {
+    escritaAtiva = ativa;
+    const botao = elementos.btnEscrita;
+    botao.textContent = ativa ? "Desativar escrita" : "Ativar escrita";
+    botao.classList.toggle("escrita-ativa", ativa);
+    botao.disabled = !permitida && !ativa;
+    botao.title = !permitida
+      ? "Escrita bloqueada pela configuração do projeto (PERMITIR_ESCRITA=false no .env)"
+      : ativa
+        ? "Voltar a somente consultas"
+        : "Permitir UPDATE/DELETE/INSERT/DDL nesta conexão";
+    atualizarFaixaEscrita();
+  }
+
+  function aplicarStatusNuvem(s) {
+    statusNuvem = s;
+    const ativa = !!s.ativa;
+    const destino = `${s.banco}@${s.host}`;
+    conexaoAtual = ativa ? "nuvem" : "local";
+    elementos.btnAbrirNuvem.hidden = !(s.configurada || ativa);
+    elementos.btnAbrirNuvem.classList.toggle("nuvem-ativa", ativa);
+    elementos.btnAbrirNuvem.title = ativa ? "Voltar ao banco local" : `Abrir o banco na nuvem (${destino})`;
+    elementos.btnNuvem.classList.toggle("nuvem-ativa", ativa);
+    elementos.seloConexao.classList.toggle("nuvem", ativa);
+    elementos.seloConexao.textContent = ativa ? `Nuvem: ${destino}` : "Banco local";
+    elementos.seloConexao.title = ativa ? `Banco na nuvem: ${destino}:${s.porta}` : "Banco local desta máquina";
+    aplicarEstadoEscrita(!!s.escrita_ativa, !!s.escrita_permitida);
+  }
+
+  async function carregarStatusNuvem() {
+    try {
+      const resposta = await chamarApi("/api/nuvem/status");
+      aplicarStatusNuvem(resposta.data);
+    } catch (_) {
+      elementos.btnAbrirNuvem.hidden = true;
+    }
+  }
+
+  function mostrarSituacaoNuvem(texto, tipo) {
+    elementos.situacaoNuvem.textContent = texto || "";
+    elementos.situacaoNuvem.className = `nuvem-status${tipo ? ` ${tipo}` : ""}`;
+  }
+
+  function abrirModalNuvem() {
+    const s = statusNuvem || {};
+    const campos = elementos.formNuvem.elements;
+    campos.host.value = s.host || "";
+    campos.porta.value = s.porta || "5432";
+    campos.banco.value = s.banco || "";
+    campos.usuario.value = s.usuario || "";
+    campos.sslmode.value = s.sslmode || "require";
+    campos.senha.value = "";
+    campos.senha.placeholder = s.tem_senha ? "mantida a salva (deixe em branco)" : "";
+    elementos.btnNuvemSalvar.disabled = !!s.ativa;
+    mostrarSituacaoNuvem(s.ativa ? "Banco da nuvem em uso. Volte ao banco local para alterar a conexão." : "", "");
+    elementos.modalNuvem.hidden = false;
+    campos.host.focus();
+  }
+
+  function fecharModalNuvem() {
+    elementos.modalNuvem.hidden = true;
+    elementos.formNuvem.elements.senha.value = "";
+  }
+
+  function dadosFormNuvem() {
+    const campos = elementos.formNuvem.elements;
+    return {
+      host: campos.host.value.trim(),
+      porta: campos.porta.value.trim(),
+      banco: campos.banco.value.trim(),
+      usuario: campos.usuario.value.trim(),
+      senha: campos.senha.value,
+      sslmode: campos.sslmode.value,
+    };
+  }
+
+  function travarModalNuvem(travar) {
+    elementos.btnNuvemTestar.disabled = travar;
+    elementos.btnNuvemSalvar.disabled = travar || !!(statusNuvem && statusNuvem.ativa);
+  }
+
+  async function testarNuvem() {
+    travarModalNuvem(true);
+    mostrarSituacaoNuvem("Testando conexão…", "");
+    try {
+      const r = (await enviarJson("/api/nuvem/testar", dadosFormNuvem())).data;
+      mostrarSituacaoNuvem(`Conexão OK: banco ${r.banco}, usuário ${r.usuario}, PostgreSQL ${r.versao}.`, "ok");
+    } catch (erro) {
+      mostrarSituacaoNuvem(String(erro.message || erro), "erro");
+    } finally {
+      travarModalNuvem(false);
+    }
+  }
+
+  async function salvarNuvem(evento) {
+    evento.preventDefault();
+    if (statusNuvem && statusNuvem.ativa) return;
+    travarModalNuvem(true);
+    mostrarSituacaoNuvem("Testando e salvando…", "");
+    try {
+      const dados = dadosFormNuvem();
+      await enviarJson("/api/nuvem/testar", dados);
+      const resposta = await enviarJson("/api/nuvem/salvar", dados);
+      aplicarStatusNuvem(resposta.data);
+      fecharModalNuvem();
+    } catch (erro) {
+      mostrarSituacaoNuvem(String(erro.message || erro), "erro");
+    } finally {
+      travarModalNuvem(false);
+    }
+  }
+
+  async function trocarDeBanco() {
+    versaoBanco += 1;
+    catalogo = null;
+    carregandoCatalogo = null;
+    indexarFuncoes([]);
+    ultimosDados = null;
+    cacheEsquemaDetalhe.clear();
+    fecharSugestoesTabela();
+    elementos.buscaTabela.value = "";
+    if (grafo) grafo.elements().remove();
+    listaEsquemas = [];
+    elementos.listaEsquemas.innerHTML = "";
+    ultimoResultado = null;
+    elementos.btnExcel.disabled = true;
+    elementos.btnCsv.disabled = true;
+    elementos.sqlSituacao.textContent = "";
+    elementos.sqlResultado.innerHTML =
+      '<p class="muted">Escreva uma consulta e clique em Executar, ou use <strong>Ver dados</strong> no detalhe de uma tabela.</p>';
+    elementos.detalhe.innerHTML =
+      '<p style="color:var(--muted); font-size:13px;">Clique em uma tabela no diagrama para ver colunas, PK e FK.</p>';
+    mostrarAba("diagrama");
+    await carregarMetaEEsquemas(true);
+  }
+
+  async function alternarBancoNuvem() {
+    const s = statusNuvem || {};
+    const ativa = !!s.ativa;
+    const pergunta = ativa
+      ? "Voltar ao banco local?\n\nA tela do banco na nuvem será fechada."
+      : `Abrir o banco na nuvem (${s.banco}@${s.host})?\n\nA tela do banco local será fechada. ` +
+        "Clique em Cancelar para continuar no banco local.";
+    if (!confirm(pergunta)) return;
+    const botao = elementos.btnAbrirNuvem;
+    botao.disabled = true;
+    botao.textContent = ativa ? "Voltando…" : "Conectando…";
+    try {
+      const resposta = await enviarJson("/api/nuvem/ativar", { ativa: !ativa });
+      aplicarStatusNuvem(resposta.data);
+      await trocarDeBanco();
+    } catch (erro) {
+      alert(`Não foi possível trocar de banco:\n${erro.message || erro}`);
+      await carregarStatusNuvem();
+    } finally {
+      botao.disabled = false;
+      botao.textContent = "Abrir banco nuvem";
+    }
+  }
+
+  async function alternarEscrita() {
+    const ligar = !escritaAtiva;
+    if (ligar) {
+      const onde = conexaoAtual === "nuvem"
+        ? `banco REAL na nuvem (${bancoAtual})`
+        : `banco ${bancoAtual}`;
+      if (!confirm(`Permitir alterações no ${onde}?\n\nUPDATE/DELETE/INSERT/DDL serão efetivados na hora.`)) return;
+    }
+    elementos.btnEscrita.disabled = true;
+    try {
+      const resposta = await enviarJson("/api/escrita", { ativa: ligar });
+      aplicarStatusNuvem(resposta.data);
+    } catch (erro) {
+      alert(String(erro.message || erro));
+      await carregarStatusNuvem();
+    }
+  }
+
+  elementos.btnNuvem.addEventListener("click", abrirModalNuvem);
+  elementos.btnAbrirNuvem.addEventListener("click", alternarBancoNuvem);
+  elementos.btnEscrita.addEventListener("click", alternarEscrita);
+  elementos.btnNuvemTestar.addEventListener("click", testarNuvem);
+  elementos.btnNuvemCancelar.addEventListener("click", fecharModalNuvem);
+  elementos.formNuvem.addEventListener("submit", salvarNuvem);
+  elementos.modalNuvem.addEventListener("mousedown", (e) => {
+    if (e.target === elementos.modalNuvem) fecharModalNuvem();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !elementos.modalNuvem.hidden) fecharModalNuvem();
+  });
+
+  carregarStatusNuvem();
   carregarMetaEEsquemas(false);
 })();

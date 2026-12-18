@@ -7,3 +7,4 @@ dump/*.dump
 dump/*.backup
 logs/*.log
 info.txt
+nuvem.env

@@ -4,7 +4,8 @@ Usa psycopg2 (instalado no .venv do projeto, via requirements.txt) porque o curs
 cada coluna do resultado, a tabela/coluna de origem (table_oid/table_column) — é o
 que permite mostrar tipo, PK e FK no cabeçalho, como o DBeaver.
 
-PERMITIR_ESCRITA=false no .env (padrão): sessão readonly, o Postgres recusa alterações.
+A sessão é readonly até o usuário clicar em Ativar escrita, o que só é aceito com
+PERMITIR_ESCRITA=true no .env (padrão false). Banco local ou nuvem: nuvem.parametros_ativos().
 """
 from __future__ import annotations
 
@@ -14,16 +15,20 @@ import time
 import uuid
 from typing import Any
 
+import nuvem
 from catalog import _ler_catalogo_bruto
-from config import carregar_env
+from config import RAIZ, carregar_env
 from erros_pg import formatar_erro_conexao, formatar_erro_pg
+
+ARQUIVO_NUVEM = RAIZ / "nuvem.env"
 
 
 def _permite_escrita() -> bool:
+    """Teto do botão Ativar escrita: sem PERMITIR_ESCRITA=true no .env a escrita não pode ser ligada."""
     return carregar_env().get("PERMITIR_ESCRITA", "false").strip().lower() in ("1", "true", "sim", "yes")
 
 
-def _parametros_conexao() -> dict[str, Any]:
+def _parametros_locais() -> dict[str, Any]:
     env = carregar_env()
     return {
         "host": "localhost",
@@ -32,6 +37,13 @@ def _parametros_conexao() -> dict[str, Any]:
         "password": env.get("POSTGRES_PASSWORD", ""),
         "dbname": env["BANCO_CONSULTA"],
     }
+
+
+def _parametros_conexao() -> dict[str, Any]:
+    return nuvem.parametros_ativos()
+
+
+nuvem.configurar(ARQUIVO_NUVEM, _parametros_locais, _permite_escrita)
 
 
 def _limites() -> tuple[int, int]:
@@ -146,7 +158,7 @@ def executar_sql(sql: str, limite: int | None = None) -> dict[str, Any]:
     except psycopg2.OperationalError as excecao:
         raise ErroSql(formatar_erro_conexao(excecao, parametros["host"], parametros["port"], parametros["dbname"])) from excecao
     try:
-        conexao.set_session(autocommit=True, readonly=not _permite_escrita())
+        conexao.set_session(autocommit=True, readonly=not nuvem.escrita_ativa())
         with conexao.cursor() as cursor:
             try:
                 cursor.execute(texto)

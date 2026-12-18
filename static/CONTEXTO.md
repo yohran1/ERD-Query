@@ -13,6 +13,9 @@ título). Ao mudar aqui, avise para replicar lá.
 - Estrutura: abas `Diagrama` / `Consulta SQL` (`.tab`, `data-tab`), painel de esquemas à esquerda,
   `#cy` (diagrama) dentro de `#canvas-wrap`, `#sql-editor`, `#sql-status`, `#sql-result`, painel
   `#detail` à direita. Os `id`/`class` são usados pelo `app.js` e pelo `style.css`: **não renomear**.
+- Consulta Nuvem: `#selo-conexao`, `#btn-nuvem` (ao lado da lupa), `#btn-abrir-nuvem` (ao lado de
+  Montar diagrama, `hidden` até haver conexão salva), `#btn-escrita` (barra da Consulta SQL) e o modal
+  `#modal-nuvem` / `#form-nuvem` (campos `host`, `porta`, `sslmode`, `banco`, `usuario`, `senha`), `#nuvem-status`.
 
 ## `app.js` (IIFE, sem módulos)
 Constantes e estado: `elementos` (referências do DOM), `grafo` (Cytoscape), `ultimoResultado`,
@@ -29,6 +32,8 @@ Constantes e estado: `elementos` (referências do DOM), `grafo` (Cytoscape), `ul
 | Consulta SQL | `executarConsulta`, `consultaNoCursor`/`separarConsultas` (Ctrl+Enter roda só a consulta do cursor), `destacarTrecho`, `renderizarResultado`, `renderizarErro`, `celulaCabecalho`, `formatarCelula` | `/api/query` |
 | Colunas | `ativarRedimensionamento`, `larguraNatural` (arrastar a alça `.redimensionador`; duplo clique ajusta) | — |
 | Exportar | `paraCsv` (Copiar CSV), botão Excel | `/api/export-xlsx` |
+| Consulta Nuvem | `carregarStatusNuvem`, `aplicarStatusNuvem` (selo `#selo-conexao`, `#btn-abrir-nuvem` só com conexão salva), `abrirModalNuvem`/`fecharModalNuvem`, `testarNuvem`, `salvarNuvem` (testa e salva), `alternarBancoNuvem` (`confirm` nos dois sentidos), `trocarDeBanco` (limpa diagrama, lupa, Detalhe, resultado, autocomplete e relê tudo; `versaoBanco` descarta respostas atrasadas) | `/api/nuvem/status`, `/api/nuvem/testar`, `/api/nuvem/salvar`, `/api/nuvem/ativar` |
+| Escrita | `alternarEscrita` (`confirm` ao ligar), `aplicarEstadoEscrita` (`#btn-escrita` Ativar/Desativar; desabilitado com `PERMITIR_ESCRITA=false`), `atualizarFaixaEscrita` (`#banner-escrita`) | `/api/escrita`, `/api/meta` |
 | Utilitários | `chamarApi`, `escaparHtml`, `definirSobreposicao`, `mostrarAba` | — |
 
 Grade de resultado (`renderizarResultado`):
@@ -49,6 +54,8 @@ Chaves JSON lidas do backend (contrato, **não traduzir**): `ok`, `error`, `meta
 - `table.grid`: cabeçalho fixo (`position: sticky`), coluna `#` fixa à esquerda, células com
   reticências; `.grade-fixa` e `.redimensionador` para o ajuste de largura;
   `body.redimensionando-coluna` bloqueia seleção de texto durante o arraste.
+- Consulta Nuvem: `.selo-conexao(.nuvem)`, `.nuvem-ativa` (borda nos botões com a nuvem em uso),
+  `.modal-fundo`, `.modal-nuvem`, `.modal-linha`, `.nuvem-status(.ok|.erro)`, `#btn-escrita.escrita-ativa`.
 
 ## Validação
 `node --check static/app.js`; abrir a página, F12 sem erros, testar Diagrama, Consulta SQL, ajuste de

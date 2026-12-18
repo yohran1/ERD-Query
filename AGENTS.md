@@ -25,25 +25,28 @@ Só depois disso, abra o código. Se a mudança atravessa pastas (ex.: nova rota
   - APIs de terceiros (Cytoscape, CodeMirror, psycopg2, openpyxl, `http.server`: `do_GET`, `do_POST`,
     `log_message`, `end_headers`, `translate_path`).
 - **Somente leitura por padrão**: não remover a proteção `default_transaction_read_only` nem a sessão
-  readonly do psycopg2. Escrita só com `PERMITIR_ESCRITA=true` no `.env`, decisão do usuário.
-- **Segurança e dados**: nunca commitar `.env`, `.venv/`, arquivos de `dump/` (`*.sql`, `*.dump`,
-  `*.backup`), `logs/*.log` nem `info.txt`. Não copiar dados do banco, senhas ou nomes de clientes para
-  código, comentários, documentação, issues ou mensagens de commit.
+  readonly do psycopg2. A escrita começa desligada; o botão **Ativar escrita** só funciona com
+  `PERMITIR_ESCRITA=true` no `.env` (decisão do usuário) e desliga a cada troca de banco e ao reiniciar.
+  O catálogo é sempre somente leitura, no banco local e na nuvem.
+- **Consulta Nuvem** (`backend/nuvem.py`): a conexão externa fica em `nuvem.env` na raiz (com senha).
+  A senha nunca volta para a página (`status()` só informa `tem_senha`).
+- **Segurança e dados**: nunca commitar `.env`, `nuvem.env`, `.venv/`, arquivos de `dump/` (`*.sql`, `*.dump`,
+  `*.backup`), `logs/*.log` nem `info.txt`. Não copiar dados do banco, senhas, endereços de servidores reais
+  ou nomes de clientes/empresas para código, comentários, documentação, issues ou mensagens de commit.
 - **Sem dependências novas sem necessidade**: o backend usa só a biblioteca padrão do Python +
   `psycopg2-binary` + `openpyxl` (`requirements.txt`). A página usa CDN (Cytoscape, dagre, CodeMirror).
-- **Espelhamento com o ERD local**: `static/app.js`, `static/style.css`, `backend/erros_pg.py` e
-  `backend/export_xlsx.py` são mantidos **idênticos** a uma cópia do ERD local do desenvolvedor
+- **Espelhamento com o ERD local**: `static/app.js`, `static/style.css`, `backend/erros_pg.py`,
+  `backend/export_xlsx.py` e `backend/nuvem.py` são mantidos **idênticos** a uma cópia do ERD local do desenvolvedor
   (`static/index.html` difere só se o título mudar). O trecho de `backend/consulta.py` abaixo da linha
   `# ---------- daqui para baixo o código é igual no consulta-externa ----------` também é igual, exceto
-`application_name` e a regra de escrita (`_permite_escrita()` aqui, `PERMITE_ESCRITA` no ERD).
-  Ao mudar um desses, avise para replicar na outra cópia.
+  `application_name`. Ao mudar um desses, avise para replicar na outra cópia.
 - **Cache do navegador**: ao alterar `static/app.js` ou `static/style.css`, suba o `?v=N` em
   `static/index.html`.
 
 ## Como validar antes de entregar
 
 ```powershell
-.\.venv\Scripts\python.exe -m py_compile backend\catalog.py backend\config.py backend\consulta.py backend\erros_pg.py backend\export_xlsx.py backend\server.py
+.\.venv\Scripts\python.exe -m py_compile backend\catalog.py backend\config.py backend\consulta.py backend\erros_pg.py backend\export_xlsx.py backend\nuvem.py backend\server.py
 node --check static\app.js
 ```
 
