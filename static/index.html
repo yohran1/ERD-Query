@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.css" />
-  <link rel="stylesheet" href="/style.css?v=11" />
+  <link rel="stylesheet" href="/style.css?v=12" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.js"></script>
@@ -71,7 +71,7 @@
             <button type="button" id="btn-xlsx" class="secondary" disabled>Exportar Excel (.xlsx)</button>
             <button type="button" id="btn-csv" class="secondary" disabled>Copiar CSV</button>
             <span id="sql-status"></span>
-            <span class="sql-hint-help">Digite <code>esquema.</code> ou <code>apelido.</code> para sugestões · Ctrl+Espaço abre a lista · com texto selecionado, executa só a seleção</span>
+            <span class="sql-hint-help">Ctrl+Enter executa a consulta onde está o cursor (separadas por <code>;</code> ou linha em branco) · com texto selecionado, executa só a seleção · <code>esquema.</code>, <code>apelido.</code> ou 2 letras abrem sugestões (Ctrl+Espaço)</span>
           </div>
         </div>
         <div id="sql-result">
@@ -92,6 +92,6 @@
 
     <button type="button" id="btn-open-detail" title="Abrir painel Detalhe">‹ Detalhe</button>
   </div>
-  <script src="/app.js?v=11"></script>
+  <script src="/app.js?v=12"></script>
 </body>
 </html>

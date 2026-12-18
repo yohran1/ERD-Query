@@ -70,7 +70,37 @@ SELECT coalesce(json_agg(x ORDER BY x.schema, x.tabela, x.nome), '[]') FROM (
 ) x;
 """
 
+# Funções chamáveis em SELECT (sem procedures, gatilhos, handlers, E/S de tipos e
+# implementações de operadores), uma linha por nome + argumentos.
+SQL_FUNCOES = """
+SELECT coalesce(json_agg(json_build_array(f.esquema, f.nome, f.argumentos, f.retorno, f.tipo)
+                         ORDER BY f.nome, f.argumentos), '[]') FROM (
+  SELECT DISTINCT ON (p.proname, pg_get_function_arguments(p.oid))
+         n.nspname AS esquema, p.proname AS nome,
+         pg_get_function_arguments(p.oid) AS argumentos,
+         pg_get_function_result(p.oid) AS retorno,
+         p.prokind AS tipo
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE p.prokind IN ('f', 'a', 'w')
+    AND n.nspname NOT IN ('information_schema', 'pg_toast')
+    AND n.nspname NOT LIKE 'pg_temp%' AND n.nspname NOT LIKE 'pg_toast_temp%'
+    AND p.proname !~ '^_'
+    AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype, 'internal'::regtype,
+                             'language_handler'::regtype, 'fdw_handler'::regtype,
+                             'index_am_handler'::regtype, 'table_am_handler'::regtype,
+                             'tsm_handler'::regtype, 'cstring'::regtype)
+    AND NOT EXISTS (
+      SELECT 1 FROM unnest(p.proargtypes::oid[]) a
+      WHERE a IN ('internal'::regtype, 'cstring'::regtype)
+    )
+    AND coalesce(obj_description(p.oid, 'pg_proc'), '') NOT LIKE 'implementation of %'
+  ORDER BY p.proname, pg_get_function_arguments(p.oid), (n.nspname = 'pg_catalog') DESC
+) f;
+"""
+
 _cache: dict[str, Any] = {"raw": None, "fetched_at": 0.0, "db": None, "meta": None}
+_cache_funcoes: dict[str, Any] = {"lista": None, "fetched_at": 0.0, "db": None}
 
 
 def carregar_config_banco() -> dict[str, str]:
@@ -121,6 +151,24 @@ def invalidar_cache() -> None:
     _cache["fetched_at"] = 0.0
     _cache["db"] = None
     _cache["meta"] = None
+    _cache_funcoes["lista"] = None
+    _cache_funcoes["fetched_at"] = 0.0
+
+
+def listar_funcoes(forcar: bool = False) -> list[list[str]]:
+    """Funções do banco conectado para o autocomplete: [[esquema, nome, argumentos, retorno, tipo], ...]."""
+    banco = carregar_config_banco()["database"]
+    agora = time.time()
+    if (
+        not forcar
+        and _cache_funcoes["lista"] is not None
+        and _cache_funcoes["db"] == banco
+        and (agora - _cache_funcoes["fetched_at"]) < VALIDADE_CACHE_SEG
+    ):
+        return _cache_funcoes["lista"]
+    lista = _consultar_json(banco, SQL_FUNCOES)
+    _cache_funcoes.update({"lista": lista, "fetched_at": agora, "db": banco})
+    return lista
 
 
 def _ler_catalogo_bruto(forcar: bool = False) -> dict[str, Any]:

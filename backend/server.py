@@ -9,7 +9,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from catalog import obter_meta, obter_esquema, invalidar_cache, listar_esquemas
+from catalog import obter_meta, obter_esquema, invalidar_cache, listar_esquemas, listar_funcoes
 from config import carregar_env
 from consulta import ErroSql, _permite_escrita, executar_sql, obter_autocomplete, pre_visualizar_tabela
 from export_xlsx import gerar_xlsx
@@ -61,7 +61,13 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
                 self._enviar_json({"ok": True, "meta": meta})
                 return
             if caminho == "/api/autocomplete":
-                self._enviar_json({"ok": True, "data": obter_autocomplete(forcar=forcar)})
+                dados_autocomplete = obter_autocomplete(forcar=forcar)
+                try:
+                    funcoes = listar_funcoes(forcar=forcar)
+                except Exception:  # noqa: BLE001 — sem funções, o autocomplete de tabelas continua
+                    traceback.print_exc()
+                    funcoes = []
+                self._enviar_json({"ok": True, "data": dados_autocomplete, "funcoes": funcoes})
                 return
             if caminho == "/api/schemas":
                 if forcar:

@@ -317,6 +317,20 @@
   // {esquema: {tabela: [[coluna, tipo], ...]}}
   let catalogo = null;
   let carregandoCatalogo = null;
+  // nome em minúsculas -> [[esquema, nome, argumentos, retorno, tipo], ...] (vem do pg_proc do banco conectado)
+  let funcoesSql = new Map();
+  let nomesFuncoes = [];
+
+  function indexarFuncoes(lista) {
+    const mapa = new Map();
+    for (const f of lista || []) {
+      const chave = String(f[1]).toLowerCase();
+      if (!mapa.has(chave)) mapa.set(chave, []);
+      mapa.get(chave).push(f);
+    }
+    funcoesSql = mapa;
+    nomesFuncoes = Array.from(mapa.keys()).sort();
+  }
 
   async function carregarAutocomplete(atualizar) {
     if (catalogo && !atualizar) return catalogo;
@@ -324,6 +338,7 @@
     carregandoCatalogo = chamarApi(`/api/autocomplete${atualizar ? "?refresh=1" : ""}`)
       .then((resposta) => {
         catalogo = resposta.data || {};
+        indexarFuncoes(resposta.funcoes);
         return catalogo;
       })
       .catch(() => {
@@ -340,8 +355,84 @@
     "SELECT FROM WHERE AND OR NOT IN IS NULL LIKE ILIKE BETWEEN EXISTS JOIN LEFT RIGHT INNER FULL OUTER CROSS ON USING " +
     "GROUP BY ORDER ASC DESC HAVING LIMIT OFFSET DISTINCT AS CASE WHEN THEN ELSE END UNION ALL INTERSECT EXCEPT WITH " +
     "INSERT INTO VALUES UPDATE SET DELETE RETURNING CREATE TABLE ALTER DROP INDEX VIEW TRUNCATE BEGIN COMMIT ROLLBACK " +
-    "EXPLAIN ANALYZE COUNT SUM AVG MIN MAX COALESCE NULLIF CAST UNACCENT LOWER UPPER TRIM NOW CURRENT_DATE TRUE FALSE"
+    "EXPLAIN ANALYZE CURRENT_DATE CURRENT_TIMESTAMP TRUE FALSE OVER PARTITION FILTER WITHIN NULLS FIRST LAST " +
+    "LATERAL SIMILAR TEMP TEMPORARY RECURSIVE INTERVAL ILIKE ANY SOME"
   ).split(" ");
+
+  // Funções mais usadas, com argumentos na ordem e descrição em português. Aparecem antes das demais.
+  // "[...]" = argumento opcional; "..." = quantos quiser.
+  const FUNCOES_COMUNS = [
+    ["coalesce", "valor1, valor2, ...", "mesmo tipo", "primeiro valor não nulo da lista"],
+    ["nullif", "valor1, valor2", "tipo de valor1", "NULL se valor1 = valor2; senão devolve valor1"],
+    ["greatest", "valor1, valor2, ...", "mesmo tipo", "maior valor da lista (ignora NULL)"],
+    ["least", "valor1, valor2, ...", "mesmo tipo", "menor valor da lista (ignora NULL)"],
+    ["cast", "valor AS tipo", "tipo", "converte o valor para o tipo (igual a valor::tipo)"],
+    ["regexp_replace", "texto, padrao, substituto [, flags]", "text", "troca por expressão regular; flags 'g' = todas, 'i' = ignora maiúsculas"],
+    ["regexp_matches", "texto, padrao [, flags]", "setof text[]", "trechos que casam com a expressão regular"],
+    ["regexp_split_to_array", "texto, padrao [, flags]", "text[]", "divide o texto por expressão regular"],
+    ["replace", "texto, de, para", "text", "troca todas as ocorrências (sem regex)"],
+    ["trim", "[both|leading|trailing] [caracteres FROM] texto", "text", "remove espaços (ou caracteres) das pontas"],
+    ["ltrim", "texto [, caracteres]", "text", "remove do começo"],
+    ["rtrim", "texto [, caracteres]", "text", "remove do fim"],
+    ["upper", "texto", "text", "tudo em MAIÚSCULAS"],
+    ["lower", "texto", "text", "tudo em minúsculas"],
+    ["initcap", "texto", "text", "Primeira Letra De Cada Palavra"],
+    ["unaccent", "texto", "text", "remove acentos (extensão unaccent)"],
+    ["length", "texto", "integer", "quantidade de caracteres"],
+    ["substring", "texto FROM inicio [FOR quantidade]", "text", "pedaço do texto (também: substring(texto, inicio, qtd))"],
+    ["left", "texto, n", "text", "n primeiros caracteres"],
+    ["right", "texto, n", "text", "n últimos caracteres"],
+    ["split_part", "texto, delimitador, posicao", "text", "parte n do texto dividido pelo delimitador"],
+    ["position", "trecho IN texto", "integer", "posição do trecho no texto (0 = não achou)"],
+    ["concat", "valor1, valor2, ...", "text", "junta valores (ignora NULL)"],
+    ["concat_ws", "separador, valor1, valor2, ...", "text", "junta valores com separador (ignora NULL)"],
+    ["lpad", "texto, tamanho [, preenchimento]", "text", "completa à esquerda até o tamanho"],
+    ["rpad", "texto, tamanho [, preenchimento]", "text", "completa à direita até o tamanho"],
+    ["md5", "texto", "text", "hash MD5 em hexadecimal"],
+    ["to_char", "valor, formato", "text", "data/número em texto, ex.: to_char(data, 'DD/MM/YYYY HH24:MI')"],
+    ["to_date", "texto, formato", "date", "texto em data, ex.: to_date('31/12/2026', 'DD/MM/YYYY')"],
+    ["to_timestamp", "texto, formato", "timestamptz", "texto em data e hora"],
+    ["to_number", "texto, formato", "numeric", "texto em número"],
+    ["date_trunc", "unidade, data", "timestamp", "corta a data na unidade: 'day', 'month', 'year'..."],
+    ["extract", "campo FROM data", "numeric", "parte da data: year, month, day, hour, dow..."],
+    ["date_part", "campo, data", "double precision", "parte da data (igual ao extract)"],
+    ["age", "data_fim [, data_inicio]", "interval", "diferença entre datas (sem data_inicio = até hoje)"],
+    ["now", "", "timestamptz", "data e hora do início da transação"],
+    ["clock_timestamp", "", "timestamptz", "data e hora exata do momento"],
+    ["make_date", "ano, mes, dia", "date", "monta uma data"],
+    ["count", "* | expressao | DISTINCT expressao", "bigint", "conta linhas (expressão: só não nulas)"],
+    ["sum", "expressao", "numeric", "soma"],
+    ["avg", "expressao", "numeric", "média"],
+    ["min", "expressao", "mesmo tipo", "menor valor do grupo"],
+    ["max", "expressao", "mesmo tipo", "maior valor do grupo"],
+    ["string_agg", "expressao, separador [ORDER BY ...]", "text", "junta os textos do grupo com separador"],
+    ["array_agg", "expressao [ORDER BY ...]", "array", "junta os valores do grupo em um array"],
+    ["bool_or", "condicao", "boolean", "verdadeiro se alguma linha do grupo for verdadeira"],
+    ["bool_and", "condicao", "boolean", "verdadeiro se todas as linhas do grupo forem verdadeiras"],
+    ["row_number", "", "bigint", "numera as linhas: row_number() OVER (PARTITION BY ... ORDER BY ...)"],
+    ["rank", "", "bigint", "posição com saltos em empates: rank() OVER (...)"],
+    ["dense_rank", "", "bigint", "posição sem saltos em empates: dense_rank() OVER (...)"],
+    ["lag", "expressao [, deslocamento [, padrao]]", "mesmo tipo", "valor da linha anterior: lag(x) OVER (...)"],
+    ["lead", "expressao [, deslocamento [, padrao]]", "mesmo tipo", "valor da próxima linha: lead(x) OVER (...)"],
+    ["first_value", "expressao", "mesmo tipo", "primeiro valor da janela: first_value(x) OVER (...)"],
+    ["last_value", "expressao", "mesmo tipo", "último valor da janela: last_value(x) OVER (...)"],
+    ["generate_series", "inicio, fim [, passo]", "setof", "gera uma sequência de números ou datas"],
+    ["unnest", "array", "setof", "transforma o array em linhas"],
+    ["array_length", "array, dimensao", "integer", "tamanho do array (dimensão 1 na maioria dos casos)"],
+    ["cardinality", "array", "integer", "total de elementos do array"],
+    ["round", "numero [, casas]", "numeric", "arredonda"],
+    ["trunc", "numero [, casas]", "numeric", "corta casas decimais sem arredondar"],
+    ["abs", "numero", "mesmo tipo", "valor absoluto"],
+    ["ceil", "numero", "mesmo tipo", "arredonda para cima"],
+    ["floor", "numero", "mesmo tipo", "arredonda para baixo"],
+    ["json_agg", "expressao", "json", "junta os valores do grupo em um array JSON"],
+    ["jsonb_agg", "expressao", "jsonb", "junta os valores do grupo em um array JSONB"],
+    ["json_build_object", "chave1, valor1, ...", "json", "monta um objeto JSON"],
+    ["jsonb_build_object", "chave1, valor1, ...", "jsonb", "monta um objeto JSONB"],
+    ["jsonb_extract_path_text", "json, chave1 [, chave2, ...]", "text", "valor de um caminho do JSON como texto (igual a json #>> '{a,b}')"],
+    ["jsonb_array_elements", "jsonb", "setof jsonb", "cada elemento do array JSON vira uma linha"],
+  ];
+  const FUNCOES_COMUNS_MAPA = new Map(FUNCOES_COMUNS.map((f) => [f[0], f]));
 
   const NAO_ALIAS = new Set(
     ("where join left right inner full outer cross on using group order having limit offset union " +
@@ -404,6 +495,53 @@
     return achada.cols.map(([nome, tipo]) => itemSugestao(nome, tipo, "col"));
   }
 
+  const MAX_FUNCOES_SUGERIDAS = 80;
+  const MAX_ASSINATURAS_POR_NOME = 5;
+
+  // Insere "nome()" com o cursor entre os parênteses (depois deles se a função não tem argumentos).
+  function itemFuncao(nome, argumentos, retorno, descricao, maiusculas) {
+    const texto = maiusculas ? nome.toUpperCase() : nome;
+    return {
+      text: texto,
+      className: "hint-fn",
+      hint(cm, dados, item) {
+        const de = item.from || dados.from;
+        const ate = item.to || dados.to;
+        cm.replaceRange(`${texto}()`, de, ate);
+        const coluna = de.ch + texto.length + (argumentos ? 1 : 2);
+        cm.setCursor(CodeMirror.Pos(de.line, coluna));
+      },
+      render(elemento) {
+        elemento.innerHTML =
+          `<span class="hint-kind">fn</span><span class="hint-name">${escaparHtml(texto)}</span>` +
+          `<span class="hint-funcao">(${escaparHtml(argumentos)})${retorno ? ` → ${escaparHtml(retorno)}` : ""}` +
+          `${descricao ? ` · ${escaparHtml(descricao)}` : ""}</span>`;
+      },
+    };
+  }
+
+  function funcoesComoItens(prefixo) {
+    const p = prefixo.toLowerCase();
+    const maiusculas = /[A-Z]/.test(prefixo) && prefixo === prefixo.toUpperCase();
+    const itens = [];
+    const vistos = new Set();
+    for (const [nome, args, ret, desc] of FUNCOES_COMUNS) {
+      if (itens.length >= MAX_FUNCOES_SUGERIDAS) break;
+      if (!nome.startsWith(p)) continue;
+      vistos.add(nome);
+      itens.push(itemFuncao(nome, args, ret, desc, maiusculas));
+    }
+    for (const nome of nomesFuncoes) {
+      if (itens.length >= MAX_FUNCOES_SUGERIDAS) break;
+      if (vistos.has(nome) || !nome.startsWith(p)) continue;
+      for (const [esquema, nomeReal, args, ret] of funcoesSql.get(nome).slice(0, MAX_ASSINATURAS_POR_NOME)) {
+        const exibido = esquema === "pg_catalog" || esquema === "public" ? nomeReal : `${esquema}.${nomeReal}`;
+        itens.push(itemFuncao(exibido, args, ret, "", maiusculas));
+      }
+    }
+    return itens.slice(0, MAX_FUNCOES_SUGERIDAS);
+  }
+
   function sugestaoSql(cm) {
     if (!catalogo) return null;
     const cursor = cm.getCursor();
@@ -445,7 +583,7 @@
       });
       const esquemas = Object.keys(catalogo).map((s) => itemSugestao(s, `${Object.keys(catalogo[s]).length} tab.`, "esq"));
       const palavras = PALAVRAS_SQL.map((k) => itemSugestao(k, "", "sql"));
-      itens = filtrar(colunas, prefixo).concat(filtrar(esquemas, prefixo), filtrar(palavras, prefixo));
+      itens = filtrar(colunas, prefixo).concat(funcoesComoItens(prefixo), filtrar(esquemas, prefixo), filtrar(palavras, prefixo));
       if (itens.length === 1 && itens[0].text.toLowerCase() === prefixo.toLowerCase()) return null;
       return itens.length ? { list: itens, from: de, to: ate } : null;
     }
@@ -671,8 +809,126 @@
     elementos.sqlResultado.innerHTML = `<pre class="sql-error">${escaparHtml(mensagem)}</pre>`;
   }
 
+  // Divide o texto em consultas por ";" ou linha em branco, sem cortar dentro de strings,
+  // $tag$...$tag$ ou comentários (/* */ pode ser aninhado no PostgreSQL).
+  function separarConsultas(texto) {
+    const trechos = [];
+    const n = texto.length;
+    let ini = 0;
+    let temCodigo = false;
+    let i = 0;
+    const fechar = (fim) => {
+      trechos.push({ ini, fim, temCodigo });
+      ini = fim;
+      temCodigo = false;
+    };
+    while (i < n) {
+      const c = texto[i];
+      const prox = texto[i + 1];
+      if (c === "-" && prox === "-") {
+        const fimLinha = texto.indexOf("\n", i);
+        i = fimLinha < 0 ? n : fimLinha;
+        continue;
+      }
+      if (c === "/" && prox === "*") {
+        let nivel = 1;
+        i += 2;
+        while (i < n && nivel) {
+          if (texto[i] === "/" && texto[i + 1] === "*") { nivel++; i += 2; }
+          else if (texto[i] === "*" && texto[i + 1] === "/") { nivel--; i += 2; }
+          else i++;
+        }
+        continue;
+      }
+      if (c === "'" || c === '"') {
+        const comEscape = c === "'" && /[eE]/.test(texto[i - 1] || "") && !/[\w$]/.test(texto[i - 2] || "");
+        temCodigo = true;
+        i++;
+        while (i < n) {
+          if (comEscape && texto[i] === "\\") { i += 2; continue; }
+          if (texto[i] === c) {
+            if (texto[i + 1] === c) { i += 2; continue; }
+            i++;
+            break;
+          }
+          i++;
+        }
+        continue;
+      }
+      if (c === "$") {
+        const marca = /^\$(?:[A-Za-z_]\w*)?\$/.exec(texto.slice(i, i + 64));
+        if (marca) {
+          temCodigo = true;
+          const fimMarca = texto.indexOf(marca[0], i + marca[0].length);
+          i = fimMarca < 0 ? n : fimMarca + marca[0].length;
+          continue;
+        }
+      }
+      if (c === ";") {
+        i++;
+        fechar(i);
+        continue;
+      }
+      if (c === "\n") {
+        let j = i + 1;
+        while (j < n && (texto[j] === " " || texto[j] === "\t" || texto[j] === "\r")) j++;
+        if (j >= n || texto[j] === "\n") {
+          i++;
+          fechar(i);
+          continue;
+        }
+      }
+      if (c !== " " && c !== "\t" && c !== "\r" && c !== "\n") temCodigo = true;
+      i++;
+    }
+    if (ini < n || !trechos.length) fechar(n);
+    return trechos;
+  }
+
+  function aparar(texto, trecho) {
+    let { ini, fim } = trecho;
+    while (ini < fim && /\s/.test(texto[ini])) ini++;
+    while (fim > ini && /\s/.test(texto[fim - 1])) fim--;
+    return { ini, fim, temCodigo: trecho.temCodigo };
+  }
+
+  // Consulta onde está o cursor; em linha em branco, a consulta anterior mais próxima.
+  function consultaNoCursor(texto, posicao) {
+    const trechos = separarConsultas(texto).map((t) => aparar(texto, t));
+    const naPosicao = trechos.find((t) => t.fim > t.ini && posicao >= t.ini && posicao <= t.fim);
+    if (naPosicao) return naPosicao.temCodigo ? naPosicao : { ...naPosicao, soComentario: true };
+    const anteriores = trechos.filter((t) => t.temCodigo && t.fim <= posicao);
+    if (anteriores.length) return anteriores[anteriores.length - 1];
+    return trechos.find((t) => t.temCodigo && t.ini >= posicao) || null;
+  }
+
+  let marcaExecutada = null;
+  function destacarTrecho(trecho) {
+    if (marcaExecutada) marcaExecutada.clear();
+    const marca = editor.markText(editor.posFromIndex(trecho.ini), editor.posFromIndex(trecho.fim), {
+      className: "sql-trecho-executado",
+    });
+    marcaExecutada = marca;
+    setTimeout(() => {
+      marca.clear();
+      if (marcaExecutada === marca) marcaExecutada = null;
+    }, 1000);
+  }
+
   async function executarConsulta() {
-    const sql = (editor.getSelection() || editor.getValue()).trim();
+    let sql = editor.getSelection();
+    if (!sql.trim()) {
+      const texto = editor.getValue();
+      const trecho = consultaNoCursor(texto, editor.indexFromPos(editor.getCursor()));
+      if (!trecho) return;
+      if (trecho.soComentario) {
+        elementos.sqlSituacao.textContent = "O cursor está em um comentário. Posicione o cursor em uma consulta.";
+        return;
+      }
+      sql = texto.slice(trecho.ini, trecho.fim);
+      destacarTrecho(trecho);
+    }
+    sql = sql.trim();
     if (!sql) return;
     if (editor.state.completionActive) editor.state.completionActive.close();
     elementos.btnExecutar.disabled = true;

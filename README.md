@@ -8,6 +8,8 @@ container Docker e a página é servida por um servidor Python local em `http://
 - **Consulta SQL**: editor com autocomplete (`esquema.` lista tabelas; `FROM esquema.tabela t WHERE t.` lista colunas),
   grade de resultado com cabeçalho estilo DBeaver (tipo, `NOT NULL`, PK/FK), exportação para Excel (.xlsx) e cópia em CSV.
   A largura das colunas muda arrastando a borda do cabeçalho; duplo clique na borda ajusta ao conteúdo.
+  **Ctrl+Enter** roda só a consulta onde está o cursor (separadas por `;` ou linha em branco), como no DBeaver;
+  com texto selecionado, roda só a seleção. O autocomplete também sugere as funções do PostgreSQL com os argumentos.
   Somente leitura por padrão: `SELECT`, `WITH` e `EXPLAIN` funcionam; `UPDATE`, `DELETE`, `INSERT` e DDL são recusados pelo Postgres.
 - **Detalhe**: clique em uma tabela para ver colunas, PK e FK, e o botão **Ver dados** (primeiras 100 linhas).
 
