@@ -2,6 +2,15 @@
 (function () {
   "use strict";
 
+  // Firefox no Windows: Canvas2D acelerado por GPU pode pintar o canvas do Cytoscape de preto.
+  if (/firefox/i.test(navigator.userAgent)) {
+    const getContextOriginal = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (tipo, opcoes) {
+      if (tipo === "2d") opcoes = Object.assign({ willReadFrequently: true }, opcoes);
+      return getContextOriginal.call(this, tipo, opcoes);
+    };
+  }
+
   if (typeof cytoscapeDagre !== "undefined") {
     cytoscape.use(cytoscapeDagre);
   }

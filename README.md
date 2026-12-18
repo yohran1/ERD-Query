@@ -174,6 +174,7 @@ Todos os comandos abaixo devem ser executados **na pasta raiz do projeto** (`cd 
 - **Muitas linhas `ERROR` no log**: erros de `role ... does not exist` ou `OWNER TO` são esperados quando o dump veio de outro servidor; as tabelas e os dados entram mesmo assim.
 - **Porta 5056 ocupada**: troque `WEB_PORTA` no `.env`.
 - **Página sem cores ou diagrama vazio**: confira a internet (os componentes vêm de CDN) e atualize com Ctrl+F5.
+- **Diagrama preto e sem linhas só no Firefox**: atualize com Ctrl+F5. Se continuar, abra `about:config`, defina `gfx.canvas.accelerated` como `false` (ou desligue a aceleração de hardware em Configurações > Desempenho) e reinicie o Firefox.
 
 ## Estrutura
 
