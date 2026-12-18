@@ -8,3 +8,5 @@ dump/*.backup
 logs/*.log
 info.txt
 nuvem.env
+nuvem.json
+nuvem.json.tmp

@@ -14,8 +14,9 @@ título). Ao mudar aqui, avise para replicar lá.
   `#cy` (diagrama) dentro de `#canvas-wrap`, `#sql-editor`, `#sql-status`, `#sql-result`, painel
   `#detail` à direita. Os `id`/`class` são usados pelo `app.js` e pelo `style.css`: **não renomear**.
 - Consulta Nuvem: `#selo-conexao`, `#btn-nuvem` (ao lado da lupa), `#btn-abrir-nuvem` (ao lado de
-  Montar diagrama, `hidden` até haver conexão salva), `#btn-escrita` (barra da Consulta SQL) e o modal
-  `#modal-nuvem` / `#form-nuvem` (campos `host`, `porta`, `sslmode`, `banco`, `usuario`, `senha`), `#nuvem-status`.
+  Montar diagrama, sempre visível) com o painel `#painel-conexoes` (dentro de `.conexoes-wrap`),
+  `#btn-escrita` (barra da Consulta SQL) e o modal `#modal-nuvem` / `#form-nuvem` (campos `id` oculto,
+  `nome`, `host`, `porta`, `sslmode`, `banco`, `usuario`, `senha`), `#nuvem-status`.
 
 ## `app.js` (IIFE, sem módulos)
 Constantes e estado: `elementos` (referências do DOM), `grafo` (Cytoscape), `ultimoResultado`,
@@ -24,15 +25,16 @@ Constantes e estado: `elementos` (referências do DOM), `grafo` (Cytoscape), `ul
 | Área | Funções principais | Rotas usadas |
 |---|---|---|
 | Correção do Firefox | troca de `getContext` com `willReadFrequently` no topo; `pixelRatio: 1` | — |
-| Esquemas | `carregarMetaEEsquemas`, `renderizarListaEsquemas`, `esquemasSelecionados` | `/api/meta`, `/api/schemas` |
+| Esquemas | `carregarMetaEEsquemas`, `renderizarListaEsquemas`, `criarBlocoEsquema` (botão ▸ por esquema), `esquemasSelecionados` | `/api/meta`, `/api/schemas` (`table_count`, `view_count`, `matview_count`) |
+| Pastas por esquema | `criarPastasEsquema` (Tabelas, Views, Views materializadas), `preencherPasta` (100 por vez + botão **Mostrar mais**), `abrirObjetoLateral`, `limparCatalogoLateral` | `/api/autocomplete` (`tipos`) |
 | Diagrama | `montarDiagrama`, `montarGrafo`, `garantirGrafo`, `htmlCartao`, `alturaNo`, `rotuloCardinalidade` | `/api/schema` |
-| Detalhe | `mostrarDetalhe`, `definirDetalheRecolhido`, `visualizarTabela` (Ver dados) | `/api/preview` |
-| Busca (lupa) | `atualizarSugestoesTabela`, `abrirTabelaPesquisada`, `obterDetalheTabela` (esquemas → `esquema.` → tabelas; mantém aba Consulta SQL) | `/api/autocomplete`, `/api/schema` |
+| Detalhe | `mostrarDetalhe`, `definirDetalheRecolhido`, `visualizarTabela` (Ver dados); views: `mostrarDetalheObjeto` (tipo, nota, colunas, Definição SQL), `usarNaConsulta` (escreve `SELECT * FROM esq.nome LIMIT 100;` no editor sem apagar o que já existe), `citarIdentificador` | `/api/preview`, `/api/objeto` |
+| Busca (lupa) | `agendarSugestoesTabela` (espera 80 ms), `atualizarSugestoesTabela`/`montarSugestoes` (sem limite: esquemas; com 2+ letras, tabelas/views de todos os esquemas; `esquema.` lista tudo do esquema), `desenharMaisSugestoes` (lotes de 100 ao rolar ou com as setas), `tipoObjeto` (rótulo tabela / view / view mat.), `abrirTabelaPesquisada`, `obterDetalheTabela` | `/api/autocomplete`, `/api/schema` |
 | Autocomplete | `carregarAutocomplete`, `sugestaoSql`, `tabelasNaConsulta`, `acharTabela`, `itemSugestao`; funções: `indexarFuncoes`, `funcoesComoItens`, `itemFuncao`, `FUNCOES_COMUNS` (descrição em português, aparecem primeiro) | `/api/autocomplete` (`data` e `funcoes`) |
 | Consulta SQL | `executarConsulta`, `consultaNoCursor`/`separarConsultas` (Ctrl+Enter roda só a consulta do cursor), `destacarTrecho`, `renderizarResultado`, `renderizarErro`, `celulaCabecalho`, `formatarCelula` | `/api/query` |
 | Colunas | `ativarRedimensionamento`, `larguraNatural` (arrastar a alça `.redimensionador`; duplo clique ajusta) | — |
 | Exportar | `paraCsv` (Copiar CSV), botão Excel | `/api/export-xlsx` |
-| Consulta Nuvem | `carregarStatusNuvem`, `aplicarStatusNuvem` (selo `#selo-conexao`, `#btn-abrir-nuvem` só com conexão salva), `abrirModalNuvem`/`fecharModalNuvem`, `testarNuvem`, `salvarNuvem` (testa e salva), `alternarBancoNuvem` (`confirm` nos dois sentidos), `trocarDeBanco` (limpa diagrama, lupa, Detalhe, resultado, autocomplete e relê tudo; `versaoBanco` descarta respostas atrasadas) | `/api/nuvem/status`, `/api/nuvem/testar`, `/api/nuvem/salvar`, `/api/nuvem/ativar` |
+| Consulta Nuvem | `carregarStatusNuvem`, `aplicarStatusNuvem` (selo com o nome da conexão), `mostrarAvisoConexao` (aviso único quando a última conexão não reabriu); painel: `abrirPainelConexoes`/`renderizarPainelConexoes` (Banco local, conexões salvas com Editar/Excluir, + Adicionar nova conexão), `escolherConexao` (`confirm`, ativa por id e chama `trocarDeBanco`), `excluirConexao`; modal: `abrirModalNuvem(conexao)`, `testarNuvem`, `salvarNuvem` (testa e salva); `trocarDeBanco` (limpa diagrama, lupa, pastas, Detalhe, resultado, autocomplete e relê tudo; `versaoBanco` descarta respostas atrasadas) | `/api/nuvem/status`, `/api/nuvem/testar`, `/api/nuvem/salvar`, `/api/nuvem/excluir`, `/api/nuvem/ativar` |
 | Escrita | `alternarEscrita` (`confirm` ao ligar), `aplicarEstadoEscrita` (`#btn-escrita` Ativar/Desativar; desabilitado com `PERMITIR_ESCRITA=false`), `atualizarFaixaEscrita` (`#banner-escrita`) | `/api/escrita`, `/api/meta` |
 | Utilitários | `chamarApi`, `escaparHtml`, `definirSobreposicao`, `mostrarAba` | — |
 
@@ -55,8 +57,12 @@ Chaves JSON lidas do backend (contrato, **não traduzir**): `ok`, `error`, `meta
   reticências; `.grade-fixa` e `.redimensionador` para o ajuste de largura;
   `body.redimensionando-coluna` bloqueia seleção de texto durante o arraste.
 - Consulta Nuvem: `.selo-conexao(.nuvem)`, `.nuvem-ativa` (borda nos botões com a nuvem em uso),
+  `.painel-conexoes`, `.conexao-item(.em-uso)`, `.conexao-adicionar`, `.aviso-conexao`,
   `.modal-fundo`, `.modal-nuvem`, `.modal-linha`, `.nuvem-status(.ok|.erro)`, `#btn-escrita.escrita-ativa`.
+- Lupa e pastas: `.table-search-mais`, `.schema-expandir`, `.schema-pastas`, `.pasta-cabecalho`,
+  `.pasta-item`, `.pasta-mais`; detalhe de view: `.selo-tipo`, `.nota-objeto`, `.acoes-objeto`, `.definicao-sql`.
 
 ## Validação
 `node --check static/app.js`; abrir a página, F12 sem erros, testar Diagrama, Consulta SQL, ajuste de
-colunas, Carregar mais, Ver dados, CSV e Excel. Testar também no Firefox.
+colunas, Carregar mais, Ver dados, CSV e Excel, a lupa (rolar e setas além de 100 itens), as pastas
+de um esquema e o painel de conexões. Testar também no Firefox.

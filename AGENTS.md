@@ -28,9 +28,11 @@ Só depois disso, abra o código. Se a mudança atravessa pastas (ex.: nova rota
   readonly do psycopg2. A escrita começa desligada; o botão **Ativar escrita** só funciona com
   `PERMITIR_ESCRITA=true` no `.env` (decisão do usuário) e desliga a cada troca de banco e ao reiniciar.
   O catálogo é sempre somente leitura, no banco local e na nuvem.
-- **Consulta Nuvem** (`backend/nuvem.py`): a conexão externa fica em `nuvem.env` na raiz (com senha).
-  A senha nunca volta para a página (`status()` só informa `tem_senha`).
-- **Segurança e dados**: nunca commitar `.env`, `nuvem.env`, `.venv/`, arquivos de `dump/` (`*.sql`, `*.dump`,
+- **Consulta Nuvem** (`backend/nuvem.py`): as conexões externas ficam em `nuvem.json` na raiz (com senha);
+  um `nuvem.env` antigo é migrado para lá e fica intacto. Ao iniciar, reabre a última conexão usada.
+  A senha nunca volta para a página (`status()` só informa `tem_senha`). Testes usam cópias em pasta
+  temporária, nunca os arquivos reais.
+- **Segurança e dados**: nunca commitar `.env`, `nuvem.env`, `nuvem.json`, `.venv/`, arquivos de `dump/` (`*.sql`, `*.dump`,
   `*.backup`), `logs/*.log` nem `info.txt`. Não copiar dados do banco, senhas, endereços de servidores reais
   ou nomes de clientes/empresas para código, comentários, documentação, issues ou mensagens de commit.
 - **Sem dependências novas sem necessidade**: o backend usa só a biblioteca padrão do Python +

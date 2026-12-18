@@ -9,21 +9,24 @@ o diretório atual precisa ser `backend/`.
 
 ### `server.py` (entrada)
 - `ManipuladorConsulta(SimpleHTTPRequestHandler)`: serve `ESTATICOS` (`../static`) com `Cache-Control: no-store`.
-- `principal()`: lê `WEB_PORTA` via `carregar_env()` e sobe `ThreadingHTTPServer` em `127.0.0.1`.
+- `principal()`: lê `WEB_PORTA` via `carregar_env()`, chama `nuvem.restaurar_ultima()` (reabre a última
+  conexão usada; se falhar, fica no banco local) e sobe `ThreadingHTTPServer` em `127.0.0.1`.
 - Rotas (contrato com `static/app.js`, **não renomear**):
 
 | Método | Rota | Chama | Resposta |
 |---|---|---|---|
 | GET | `/api/meta[?refresh=1]` | `catalog.obter_meta` + estado do `nuvem` | `{ok, meta}` (inclui `conexao` local/nuvem, `escrita_ativa`, `escrita_permitida`; `permite_escrita` = `escrita_ativa`) |
-| GET | `/api/nuvem/status` | `nuvem.status` | `{ok, data}` (`ativa`, `configurada`, `host`, `porta`, `banco`, `usuario`, `sslmode`, `tem_senha`, `escrita_ativa`, `escrita_permitida`; nunca a senha) |
-| POST | `/api/nuvem/testar` corpo `{host, porta, banco, usuario, senha, sslmode}` | `nuvem.testar_conexao` | `{ok, data}` (`banco`, `usuario`, `versao`); senha vazia = usa a salva se for a mesma conexão |
-| POST | `/api/nuvem/salvar` (mesmo corpo) | `nuvem.salvar_config_nuvem` | `{ok, data}` (status); recusa com a nuvem ativa |
-| POST | `/api/nuvem/ativar` corpo `{ativa}` | `nuvem.ativar` + `catalog.invalidar_cache` | `{ok, data}` (status); testa a conexão antes de trocar |
+| GET | `/api/nuvem/status` | `nuvem.status` | `{ok, data}` (`ativa`, `conexao_ativa`, `ativa_dados`, `conexoes` sem senha, `escrita_ativa`, `escrita_permitida`, `aviso` entregue uma única vez) |
+| POST | `/api/nuvem/testar` corpo `{id?, nome, host, porta, banco, usuario, senha, sslmode}` | `nuvem.testar_conexao` | `{ok, data}` (`banco`, `usuario`, `versao`); senha vazia com `id` = usa a salva |
+| POST | `/api/nuvem/salvar` (mesmo corpo) | `nuvem.salvar_conexao` | `{ok, data}` (status); sem `id` cria, com `id` edita; recusa a conexão em uso |
+| POST | `/api/nuvem/excluir` corpo `{id}` | `nuvem.excluir_conexao` | `{ok, data}` (status); recusa a conexão em uso |
+| POST | `/api/nuvem/ativar` corpo `{id}` (`"local"` volta ao local) | `nuvem.ativar` + `catalog.invalidar_cache` | `{ok, data}` (status); testa a conexão antes de trocar |
 | POST | `/api/escrita` corpo `{ativa}` | `nuvem.definir_escrita` | `{ok, data}` (status); 400 se `PERMITIR_ESCRITA` não for `true` |
 | GET | `/api/schemas[?refresh=1]` | `catalog.listar_esquemas` | `{ok, schemas}` |
 | GET | `/api/schema?schemas=a,b` | `catalog.obter_esquema` | `{ok, data}` (nós e arestas do diagrama) |
-| GET | `/api/autocomplete` | `consulta.obter_autocomplete` + `catalog.listar_funcoes` | `{ok, data, funcoes}` (`funcoes`: `[[esquema, nome, argumentos, retorno, tipo]]`; vazio se falhar) |
-| GET | `/api/preview?tabela=esq.tab&limite=100` | `consulta.pre_visualizar_tabela` | `{ok, data}` |
+| GET | `/api/autocomplete` | `consulta.obter_autocomplete` + `catalog.listar_funcoes` + `consulta.obter_tipos_objetos` | `{ok, data, funcoes, tipos}` (`funcoes`: `[[esquema, nome, argumentos, retorno, tipo]]`, vazio se falhar; `tipos`: `{esquema: {nome: "v"|"m"}}`) |
+| GET | `/api/objeto?schema=esq&nome=obj` | `catalog.obter_objeto` | `{ok, data}` (`tipo`: `tabela`, `view` ou `view_materializada`; `columns`; `definicao`) |
+| GET | `/api/preview?tabela=esq.tab&limite=100` | `consulta.pre_visualizar_tabela` | `{ok, data}` (tabela ou view) |
 | POST | `/api/query` corpo `{sql}` | `consulta.executar_sql` | `{ok, data}` (`columns`, `rows`, `truncated`...) |
 | POST | `/api/export-xlsx` corpo `{columns, rows}` | `export_xlsx.gerar_xlsx` | arquivo `.xlsx` |
 
@@ -43,7 +46,9 @@ o diretório atual precisa ser `backend/`.
 - Funções: `carregar_config_banco`, `_config_ativa` (local ou nuvem), `_chave_cache` (o cache é
   separado por conexão), `_psql`, `_consultar_json`, `_consultar_remoto` (nuvem ativa: as mesmas
   consultas por psycopg2 numa conexão com `default_transaction_read_only=on`), `_ler_catalogo_bruto`, `obter_meta`,
-  `listar_esquemas`, `_montar_resposta_esquema` (monta nós, PK/FK e cardinalidade), `obter_esquema`,
+  `listar_esquemas` (tabelas, views e views materializadas por esquema), `_montar_resposta_esquema`
+  (monta nós, PK/FK e cardinalidade; só tabelas), `obter_esquema`, `obter_objeto` (colunas e, para views,
+  a definição por `pg_get_viewdef` com o oid do catálogo; `SQL_VIEWS`, e `SQL_COLUNAS` inclui as views),
   `listar_funcoes` (`SQL_FUNCOES` no `pg_proc`: só funções chamáveis em SELECT, cache próprio de 60 s).
 - Erro "No such container" vira mensagem amigável pedindo `docker compose up -d consulta-banco`.
 
@@ -55,20 +60,26 @@ o diretório atual precisa ser `backend/`.
 - `_limites()`: `LIMITE_LINHAS` e `TIMEOUT_CONSULTA_MS` do `.env`.
 - `executar_sql`: roda o SQL, busca até `limite + 1` linhas para saber se truncou, monta os metadados
   das colunas (`_metadados`: tabela de origem, tipo, PK, FK, `NOT NULL`) e converte valores (`_valor`).
-- `pre_visualizar_tabela`: `SELECT * ... LIMIT` com nome citado por `_citar_identificador` (só tabelas do catálogo).
-- `obter_autocomplete`: esquemas → tabelas → colunas, a partir de `catalog._ler_catalogo_bruto`.
+- `pre_visualizar_tabela`: `SELECT * ... LIMIT` com nome citado por `_citar_identificador` (só tabelas e views do catálogo).
+- `obter_autocomplete`: esquemas → tabelas e views → colunas, a partir de `catalog._ler_catalogo_bruto`;
+  `obter_tipos_objetos`: quais nomes são view (`v`) ou view materializada (`m`).
 - Abaixo da linha `# ---------- daqui para baixo o código é igual no consulta-externa ----------`
   o código é idêntico ao do ERD local, exceto `application_name="consulta-externa"`; acima ficam
   configuração e conexão.
 
 ### `nuvem.py` (Consulta Nuvem e escrita)
-- Arquivo **idêntico** ao do ERD local. Estado só em memória: banco ativo (local/nuvem), parâmetros da
-  nuvem e escrita ligada. Reiniciar o servidor volta ao banco local, em somente consultas.
-- `configurar(arquivo, parametros_locais, escrita_permitida, preenchimento=None)`: chamado no `consulta.py`.
-- `carregar_config_nuvem`/`salvar_config_nuvem`: `../nuvem.env` (no `.gitignore`); `_validar` confere
-  campos, porta, modo SSL e reaproveita a senha salva quando o formulário vem com senha vazia.
-- `testar_conexao`, `ativar` (testa antes), `parametros_ativos`, `conectar_ativa` (usado pelo catálogo),
-  `definir_escrita`/`escrita_ativa`/`escrita_permitida`, `status` (nunca devolve a senha).
+- Arquivo **idêntico** ao do ERD local. Conexões salvas em `../nuvem.json` (no `.gitignore`):
+  `conexoes` (`id`, `nome`, `host`, `porta`, `banco`, `usuario`, `senha`, `sslmode`) e `ultima`
+  (`local` ou id). Em memória: banco ativo e escrita ligada (começa desligada e desliga a cada troca).
+- `configurar(arquivo_legado, parametros_locais, escrita_permitida, preenchimento=None)`: chamado no
+  `consulta.py` com o caminho do `nuvem.env`; o `nuvem.json` fica ao lado. Um `nuvem.env` antigo vira a
+  primeira conexão na primeira leitura e fica intacto.
+- `_ler_dados`/`_gravar_dados` (gravação atômica; json corrompido não é sobrescrito); `_validar` confere
+  campos, nome, porta, modo SSL e reaproveita a senha salva quando o formulário vem com senha vazia.
+- `testar_conexao`, `salvar_conexao`, `excluir_conexao`, `ativar(id ou "local")` (testa antes e grava
+  `ultima`), `restaurar_ultima` (no início do servidor; se falhar guarda um aviso), `parametros_ativos`,
+  `conectar_ativa` (usado pelo catálogo), `definir_escrita`/`escrita_ativa`/`escrita_permitida`,
+  `status` (nunca devolve a senha).
 - `_mensagem_erro_conexao`: tempo esgotado (IP não liberado), senha errada, host inválido, SSL.
 
 ### `erros_pg.py`

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.css" />
-  <link rel="stylesheet" href="/style.css?v=13" />
+  <link rel="stylesheet" href="/style.css?v=14" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.js"></script>
@@ -37,7 +37,11 @@
         <button type="button" id="btn-refresh" class="secondary" title="Relê o catálogo do banco">Atualizar</button>
         <button type="button" id="btn-fit" class="secondary">Enquadrar</button>
         <button type="button" id="btn-load">Montar diagrama</button>
-        <button type="button" id="btn-abrir-nuvem" class="secondary" hidden>Abrir banco nuvem</button>
+        <div class="conexoes-wrap">
+          <button type="button" id="btn-abrir-nuvem" class="secondary" aria-haspopup="true" aria-expanded="false"
+            title="Escolher o banco: local ou uma conexão salva">Abrir banco nuvem</button>
+          <div id="painel-conexoes" class="painel-conexoes" role="menu" hidden></div>
+        </div>
       </div>
     </header>
 
@@ -102,8 +106,12 @@
       <h2 id="modal-nuvem-titulo">Consulta Nuvem: conexão PostgreSQL</h2>
       <p class="modal-ajuda">Informe os dados do banco externo, clique em <strong>Testar conexão</strong> e depois em
         <strong>Salvar</strong>. Para abrir o banco, use <strong>Abrir banco nuvem</strong> ao lado de Montar diagrama.
-        A conexão fica só nesta máquina (arquivo <code>nuvem.env</code>).</p>
+        As conexões ficam só nesta máquina (arquivo <code>nuvem.json</code>).</p>
       <form id="form-nuvem" autocomplete="off">
+        <input type="hidden" name="id" />
+        <label>Nome da conexão
+          <input name="nome" maxlength="80" spellcheck="false" placeholder="ex.: Produção (em branco: banco@host)" />
+        </label>
         <label>Host
           <input name="host" required maxlength="255" spellcheck="false" placeholder="ex.: meu-banco.exemplo.rds.amazonaws.com" />
         </label>
@@ -139,6 +147,6 @@
       </form>
     </div>
   </div>
-  <script src="/app.js?v=13"></script>
+  <script src="/app.js?v=14"></script>
 </body>
 </html>
