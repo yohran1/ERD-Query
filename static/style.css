@@ -244,8 +244,16 @@ aside h2, #detail h2 {
 #canvas-wrap {
   position: relative;
   overflow: hidden;
-  background:
-    radial-gradient(circle at 1px 1px, #1e293b 1px, transparent 0) 0 0 / 20px 20px;
+  background-color: #111824;
+  background-image:
+    radial-gradient(circle at 1px 1px, #2d3e56 1.25px, transparent 0);
+  background-size: 20px 20px;
+}
+
+#panel-diagrama,
+#cy,
+#cy canvas {
+  background: transparent !important;
 }
 
 #cy {

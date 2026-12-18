@@ -32,8 +32,12 @@ if (-not (Test-Path $py)) {
   Write-Host "        .\.venv\Scripts\python.exe -m pip install -r requirements.txt" -ForegroundColor Yellow
   exit 1
 }
-$deps = cmd /c ""$py" -c "import psycopg2, openpyxl" 2>nul && echo OK"
-if ($deps -notmatch "OK") {
+$eapAnterior = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $py -c "import psycopg2, openpyxl" 2>$null | Out-Null
+$depsOk = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = $eapAnterior
+if (-not $depsOk) {
   Write-Host "ERRO: dependencias ausentes no .venv (psycopg2 / openpyxl)." -ForegroundColor Red
   Write-Host "      Rode: .\.venv\Scripts\python.exe -m pip install -r requirements.txt" -ForegroundColor Yellow
   exit 1
