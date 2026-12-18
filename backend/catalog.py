@@ -1,7 +1,8 @@
 """Catálogo PostgreSQL somente-leitura do banco da consulta externa.
 
 Lê o .env do próprio projeto e consulta via docker exec no container do banco (consulta-banco)
-com default_transaction_read_only=on. Não retorna dados de linhas.
+com default_transaction_read_only=on. Com a nuvem ativa (nuvem.py), roda as mesmas consultas
+por psycopg2 numa sessão somente leitura. Não retorna dados de linhas.
 """
 from __future__ import annotations
 
@@ -10,20 +11,21 @@ import subprocess
 import time
 from typing import Any
 
+import nuvem
 from config import carregar_env
 
 VALIDADE_CACHE_SEG = 60
 
 FILTRO = (
     "n.nspname NOT IN ('pg_catalog','information_schema','pg_toast') "
-    "AND n.nspname NOT LIKE 'pg_temp%'"
+    "AND n.nspname NOT LIKE 'pg_temp%' AND n.nspname NOT LIKE 'pg_toast_temp%'"
 )
 
 SQL_ESQUEMAS = f"""
 SELECT coalesce(json_agg(n.nspname ORDER BY n.nspname), '[]')
 FROM pg_namespace n
 WHERE n.nspname NOT IN ('pg_catalog','information_schema','pg_toast')
-  AND n.nspname NOT LIKE 'pg_temp%';
+  AND n.nspname NOT LIKE 'pg_temp%' AND n.nspname NOT LIKE 'pg_toast_temp%';
 """
 
 SQL_TABELAS = f"""
@@ -114,6 +116,19 @@ def carregar_config_banco() -> dict[str, str]:
     }
 
 
+def _config_ativa() -> dict[str, str]:
+    """Banco que a tela está usando: o local (container do .env) ou o da nuvem."""
+    if nuvem.ativa():
+        p = nuvem.parametros_ativos()
+        return {"host": p["host"], "port": str(p["port"]), "user": p["user"],
+                "database": p["dbname"], "container": "nuvem"}
+    return carregar_config_banco()
+
+
+def _chave_cache(conf: dict[str, str]) -> str:
+    return f"{nuvem.chave_conexao()}|{conf['database']}"
+
+
 def _psql(banco: str, sql: str, tempo_limite_ms: int | None = None) -> str:
     env = carregar_env()
     opcoes_pg = "-c default_transaction_read_only=on"
@@ -146,6 +161,27 @@ def _consultar_json(banco: str, sql: str) -> Any:
     return json.loads(saida)
 
 
+def _consultar_remoto(consultas: list[str]) -> list[Any]:
+    """Banco da nuvem: roda as consultas do catálogo numa única conexão somente leitura.
+
+    Devolve a primeira coluna da primeira linha de cada uma (mesmo formato do _psql + json.loads).
+    """
+    conexao = nuvem.conectar_ativa()
+    resultados: list[Any] = []
+    try:
+        with conexao.cursor() as cursor:
+            for sql in consultas:
+                cursor.execute(sql)
+                linha = cursor.fetchone()
+                valor = linha[0] if linha else None
+                if isinstance(valor, str) and valor[:1] in ("[", "{"):
+                    valor = json.loads(valor)
+                resultados.append([] if valor is None else valor)
+    finally:
+        conexao.close()
+    return resultados
+
+
 def invalidar_cache() -> None:
     _cache["raw"] = None
     _cache["fetched_at"] = 0.0
@@ -157,40 +193,52 @@ def invalidar_cache() -> None:
 
 def listar_funcoes(forcar: bool = False) -> list[list[str]]:
     """Funções do banco conectado para o autocomplete: [[esquema, nome, argumentos, retorno, tipo], ...]."""
-    banco = carregar_config_banco()["database"]
+    conf = _config_ativa()
+    chave = _chave_cache(conf)
     agora = time.time()
     if (
         not forcar
         and _cache_funcoes["lista"] is not None
-        and _cache_funcoes["db"] == banco
+        and _cache_funcoes["db"] == chave
         and (agora - _cache_funcoes["fetched_at"]) < VALIDADE_CACHE_SEG
     ):
         return _cache_funcoes["lista"]
-    lista = _consultar_json(banco, SQL_FUNCOES)
-    _cache_funcoes.update({"lista": lista, "fetched_at": agora, "db": banco})
+    if nuvem.ativa():
+        lista = _consultar_remoto([SQL_FUNCOES])[0]
+    else:
+        lista = _consultar_json(conf["database"], SQL_FUNCOES)
+    _cache_funcoes.update({"lista": lista, "fetched_at": agora, "db": chave})
     return lista
 
 
 def _ler_catalogo_bruto(forcar: bool = False) -> dict[str, Any]:
-    conf = carregar_config_banco()
+    conf = _config_ativa()
+    chave = _chave_cache(conf)
     agora = time.time()
     if (
         not forcar
         and _cache["raw"] is not None
-        and _cache["db"] == conf["database"]
+        and _cache["db"] == chave
         and (agora - _cache["fetched_at"]) < VALIDADE_CACHE_SEG
     ):
         return _cache["raw"]
 
     banco = conf["database"]
-    somente_leitura = _psql(banco, "SHOW default_transaction_read_only;")
-    if somente_leitura != "on":
-        raise RuntimeError("sessão Postgres não está em modo somente leitura")
+    if nuvem.ativa():
+        somente_leitura, esquemas, tabelas, colunas, restricoes = _consultar_remoto([
+            "SHOW default_transaction_read_only;", SQL_ESQUEMAS, SQL_TABELAS, SQL_COLUNAS, SQL_RESTRICOES,
+        ])
+        if somente_leitura != "on":
+            raise RuntimeError("sessão Postgres não está em modo somente leitura")
+    else:
+        somente_leitura = _psql(banco, "SHOW default_transaction_read_only;")
+        if somente_leitura != "on":
+            raise RuntimeError("sessão Postgres não está em modo somente leitura")
 
-    esquemas = _consultar_json(banco, SQL_ESQUEMAS)
-    tabelas = _consultar_json(banco, SQL_TABELAS)
-    colunas = _consultar_json(banco, SQL_COLUNAS)
-    restricoes = _consultar_json(banco, SQL_RESTRICOES)
+        esquemas = _consultar_json(banco, SQL_ESQUEMAS)
+        tabelas = _consultar_json(banco, SQL_TABELAS)
+        colunas = _consultar_json(banco, SQL_COLUNAS)
+        restricoes = _consultar_json(banco, SQL_RESTRICOES)
 
     bruto = {
         "config": conf,
@@ -202,7 +250,7 @@ def _ler_catalogo_bruto(forcar: bool = False) -> dict[str, Any]:
     }
     _cache["raw"] = bruto
     _cache["fetched_at"] = agora
-    _cache["db"] = banco
+    _cache["db"] = chave
     _cache["meta"] = {
         "database": conf["database"],
         "host": conf["host"],
