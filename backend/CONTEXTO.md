@@ -27,13 +27,20 @@ o diretório atual precisa ser `backend/`.
 | GET | `/api/autocomplete` | `consulta.obter_autocomplete` + `catalog.listar_funcoes` + `consulta.obter_tipos_objetos` | `{ok, data, funcoes, tipos}` (`funcoes`: `[[esquema, nome, argumentos, retorno, tipo]]`, vazio se falhar; `tipos`: `{esquema: {nome: "v"|"m"}}`) |
 | GET | `/api/objeto?schema=esq&nome=obj` | `catalog.obter_objeto` | `{ok, data}` (`tipo`: `tabela`, `view` ou `view_materializada`; `columns`; `definicao`) |
 | GET | `/api/preview?tabela=esq.tab&limite=100` | `consulta.pre_visualizar_tabela` | `{ok, data}` (tabela ou view) |
-| POST | `/api/query` corpo `{sql}` | `consulta.executar_sql` | `{ok, data}` (`columns`, `rows`, `truncated`...) |
-| POST | `/api/export-xlsx` corpo `{columns, rows}` | `export_xlsx.gerar_xlsx` | arquivo `.xlsx` |
+| POST | `/api/query` corpo `{sql, fechar?}` | `consulta.executar_sql` | `{ok, data}` (`columns`, `rows`, `truncated`, `paginado`, `sessao`, `offset`, `tem_mais`, `total`, `tamanho_bloco`...); `fechar` encerra a sessão anterior |
+| POST | `/api/query/bloco` corpo `{sessao, offset}` | `consulta.buscar_bloco` | `{ok, data}` (50 mil linhas a partir de `offset`, para frente ou para trás) |
+| POST | `/api/query/fechar` corpo `{sessao}` | `consulta.fechar_sessao` | `{ok, data}` (também por `sendBeacon` ao sair da página) |
+| POST | `/api/export/iniciar` corpo `{sql}` | `consulta.iniciar_exportacao` | `{ok, data: {token}}`; roda o SQL de novo, sempre só leitura |
+| GET | `/api/export/situacao?token=` | `consulta.situacao_exportacao` | `{ok, data}` (`estado` gerando/pronto/erro/cancelada, `fase`, `linhas`, `erro`, `nome`) |
+| GET | `/api/export/baixar?token=` | `_enviar_arquivo_exportacao` | arquivo `.xlsx` em pedaços de 1 MB; apagado depois do download |
+| POST | `/api/export/cancelar` corpo `{token}` | `consulta.cancelar_exportacao` | `{ok, data}` |
+| POST | `/api/export-xlsx` corpo `{columns, rows}` | `export_xlsx.gerar_xlsx` | arquivo `.xlsx` (resultados sem sessão: preview, `UPDATE ... RETURNING`) |
 
 - Erros viram `{ok: false, error: "..."}` via `_enviar_erro_json` (400 para erro do usuário/SQL, 500 para o resto).
-- Limites: `TAMANHO_MAX_CORPO` (1 MB no `/api/query`), `TAMANHO_MAX_EXPORTACAO` (15 MB no Excel),
+- Limites: `TAMANHO_MAX_CORPO` (1 MB nas rotas `/api/query*` e `/api/export/*`, tratadas em
+  `_tratar_rota_consulta`), `TAMANHO_MAX_EXPORTACAO` (15 MB no `/api/export-xlsx`),
   `TAMANHO_MAX_NUVEM` (10 KB nas rotas `/api/nuvem/*` e `/api/escrita`, lidas por `_ler_corpo_json` e
-  tratadas em `_tratar_rota_nuvem`).
+  tratadas em `_tratar_rota_nuvem`). Trocar de banco ou de escrita chama `consulta.fechar_todas_sessoes`.
 
 ### `config.py`
 - `carregar_env()`: lê `../.env` a cada chamada, aplica `PADROES` e usa `POSTGRES_DB` se `BANCO_CONSULTA` vier vazio.
@@ -57,15 +64,28 @@ o diretório atual precisa ser `backend/`.
   devolve o banco ativo (`nuvem.parametros_ativos()`: local ou nuvem). Registra tudo com `nuvem.configurar(...)`.
 - `_permite_escrita()`: `PERMITIR_ESCRITA` do `.env` (padrão falso) é o teto do botão Ativar escrita.
   A sessão é readonly enquanto `nuvem.escrita_ativa()` for falso (sempre ao iniciar e a cada troca de banco).
-- `_limites()`: `LIMITE_LINHAS` e `TIMEOUT_CONSULTA_MS` do `.env`.
-- `executar_sql`: roda o SQL, busca até `limite + 1` linhas para saber se truncou, monta os metadados
-  das colunas (`_metadados`: tabela de origem, tipo, PK, FK, `NOT NULL`) e converte valores (`_valor`).
-- `pre_visualizar_tabela`: `SELECT * ... LIMIT` com nome citado por `_citar_identificador` (só tabelas e views do catálogo).
+- `_limites()`: `TIMEOUT_CONSULTA_MS` do `.env` (`LIMITE_LINHAS` ficou obsoleto: é lido e ignorado).
+- `executar_sql`: leitura simples (`SELECT`/`WITH`/`VALUES`/`TABLE`, um comando só: `_leitura_simples`,
+  `_varios_comandos`) abre um cursor no banco (`DECLARE ... SCROLL CURSOR`, `_abrir_sessao`) e devolve o
+  1º bloco de `TAMANHO_BLOCO` (50 mil) linhas; havendo mais, registra uma sessão com token. Se o
+  `DECLARE` falhar (DML, `SELECT INTO`), nada rodou e o comando segue pelo caminho direto (autocommit,
+  até 50 mil linhas com `truncated`). Monta os metadados das colunas (`_metadados` via
+  `_colunas_resultado`, com savepoint dentro da transação) e converte valores (`_valor`).
+- Sessões: `buscar_bloco(token, offset)` (`scroll` absoluto + 50 mil linhas), `fechar_sessao`,
+  `fechar_todas_sessoes`; no máximo `MAX_SESSOES` (4), fecham após `SESSAO_OCIOSA_S` (300 s) parada
+  (thread de limpeza a cada 30 s), para não segurar transação aberta no banco.
+- Exportação completa: `iniciar_exportacao` (uma por vez, thread própria, conexão **só leitura**, cursor
+  com lotes de `LOTE_EXPORTACAO` = 10 mil, arquivo em `%TEMP%` gravado por
+  `export_xlsx.gerar_xlsx_streaming`), `situacao_exportacao`, `cancelar_exportacao`,
+  `arquivo_exportacao`, `concluir_download`; o arquivo some depois do download, ao cancelar ou após
+  `EXPORTACAO_VALIDADE_S` (30 min).
+- `pre_visualizar_tabela`: `SELECT * ... LIMIT` com nome citado por `_citar_identificador` (só tabelas e
+  views do catálogo), sem sessão.
 - `obter_autocomplete`: esquemas → tabelas e views → colunas, a partir de `catalog._ler_catalogo_bruto`;
   `obter_tipos_objetos`: quais nomes são view (`v`) ou view materializada (`m`).
 - Abaixo da linha `# ---------- daqui para baixo o código é igual no consulta-externa ----------`
-  o código é idêntico ao do ERD local, exceto `application_name="consulta-externa"`; acima ficam
-  configuração e conexão.
+  o código é idêntico ao do ERD local; o `application_name` vem de `NOME_APLICACAO = "consulta-externa"`,
+  definido acima da linha, junto com configuração e conexão.
 
 ### `nuvem.py` (Consulta Nuvem e escrita)
 - Arquivo **idêntico** ao do ERD local. Conexões salvas em `../nuvem.json` (no `.gitignore`):
@@ -91,6 +111,11 @@ o diretório atual precisa ser `backend/`.
 ### `export_xlsx.py`
 - `gerar_xlsx(colunas, linhas, nome_aba)`: planilha com cabeçalho, filtros, painel congelado,
   largura automática; remove caracteres ilegais no XML e corta texto acima de 32767 caracteres.
+- `gerar_xlsx_streaming(nomes, linhas, caminho, progresso, cancelado)`: grava todas as linhas direto em
+  disco (openpyxl `write_only`, strings inline: memória constante), larguras pelas primeiras 1.000
+  linhas, nova aba a cada `MAX_LINHAS_ABA` (1.048.575) com `#` contínuo, Tabela do Excel por aba,
+  textos começando com `=` gravados como texto. Cancelamento (`ExportacaoCancelada`) apaga os
+  temporários (`_descartar_pasta`). Com `lxml` instalado o openpyxl grava mais rápido.
 - Arquivo **idêntico** ao do ERD local.
 
 ## Ao alterar

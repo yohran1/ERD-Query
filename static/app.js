@@ -530,6 +530,7 @@
       editor.refresh();
       editor.focus();
       carregarAutocomplete(false);
+      if (gradeAtual) agendarDesenho(gradeAtual);
     }
   }
 
@@ -851,7 +852,6 @@
   });
 
   const MAX_CARACTERES_CELULA = 300;
-  const TAMANHO_LOTE_GRADE = 200;
 
   function formatarCelula(v) {
     if (v === null || v === undefined) return '<span class="null">NULL</span>';
@@ -946,7 +946,9 @@
       const indice = th.cellIndex;
       let necessaria = 0;
       th.querySelectorAll("div").forEach((d) => { necessaria = Math.max(necessaria, larguraNatural(d)); });
-      const linhasGrade = tabela.tBodies[0] ? tabela.tBodies[0].rows : [];
+      const linhasGrade = tabela.tBodies[0]
+        ? Array.from(tabela.tBodies[0].rows).filter((tr) => !tr.classList.contains("espaco"))
+        : [];
       const total = Math.min(linhasGrade.length, LINHAS_MAX_AJUSTE);
       for (let i = 0; i < total; i++) {
         const celula = linhasGrade[i].cells[indice];
@@ -954,88 +956,280 @@
       }
       definirLargura(indice, Math.min(LARGURA_MAX_AJUSTE, Math.ceil(necessaria) + 20));
     });
+    return definirLargura;
   }
 
-  function renderizarResultado(dados) {
+  let contextoMedida = null;
+
+  // Largura da coluna "#" para caber o maior número de linha (fonte monoespaçada da grade).
+  function larguraColunaNumero(tabela, maiorNumero) {
+    const referencia = tabela.querySelector("td.rownum") || tabela.querySelector("th.th-rownum");
+    if (!referencia) return LARGURA_MIN_COLUNA;
+    const estilo = getComputedStyle(referencia);
+    if (!contextoMedida) contextoMedida = document.createElement("canvas").getContext("2d");
+    contextoMedida.font = `${estilo.fontStyle} ${estilo.fontWeight} ${estilo.fontSize} ${estilo.fontFamily}`;
+    const digitos = Math.max(3, String(maiorNumero).length);
+    const texto = contextoMedida.measureText("0".repeat(digitos)).width;
+    const folga = (parseFloat(estilo.paddingLeft) || 0) + (parseFloat(estilo.paddingRight) || 0) + 6;
+    return Math.ceil(texto + folga);
+  }
+
+  // ---------- Grade virtual: o servidor entrega blocos de 50 mil linhas; a tela guarda no máximo
+  // MAX_BLOCOS_JANELA blocos e só desenha as linhas visíveis (mais uma margem). ----------
+  const TAMANHO_BLOCO_PADRAO = 50000;
+  const MAX_BLOCOS_JANELA = 2;
+  const MARGEM_LINHAS_GRADE = 40;
+  const PASSO_DESENHO = 20;
+  const LIMIAR_CARREGAR = 1500;
+
+  let gradeAtual = null;
+  let ultimoSql = "";
+  let exportacaoAtual = null;
+
+  // Durante uma exportação o botão Excel continua clicável (serve para cancelar).
+  function habilitarExcel(habilitar) {
+    elementos.btnExcel.disabled = !exportacaoAtual && !habilitar;
+  }
+
+  const formatarNumero = (x) => Number(x || 0).toLocaleString("pt-BR");
+
+  function sessaoAtual() {
+    return gradeAtual && gradeAtual.sessao ? gradeAtual.sessao : null;
+  }
+
+  function fecharSessaoServidor(sessao) {
+    if (sessao) enviarJson("/api/query/fechar", { sessao }).catch(() => {});
+  }
+
+  // Solta a grade atual; devolve a sessão dela para quem chamou decidir se fecha no servidor.
+  function encerrarGrade() {
+    const grade = gradeAtual;
+    gradeAtual = null;
+    elementos.sqlResultado.onscroll = null;
+    return grade ? grade.sessao : null;
+  }
+
+  // O servidor fecha as sessões ao trocar de banco ou o modo de escrita: a grade fica com o que já carregou.
+  function invalidarSessaoGrade(motivo) {
+    const grade = gradeAtual;
+    if (!grade || !grade.sessao) return;
+    grade.sessao = null;
+    if (grade.temMaisDepois || grade.offset > 0) {
+      grade.erro = `${motivo}: rode a consulta de novo para carregar o restante.`;
+    }
+    atualizarSituacaoGrade(grade);
+  }
+
+  function montarLinhasHtml(grade, inicio, fim) {
+    let html = "";
+    for (let i = inicio; i < fim; i++) {
+      const numero = grade.offset + i + 1;
+      const r = grade.linhas[i];
+      let linha = numero % 2 === 0 ? '<tr class="par">' : "<tr>";
+      linha += `<td class="rownum">${numero}</td>`;
+      for (let j = 0; j < r.length; j++) linha += `<td>${formatarCelula(r[j])}</td>`;
+      html += linha + "</tr>";
+    }
+    return html;
+  }
+
+  function linhaEspaco(grade, altura) {
+    return `<tr class="espaco" aria-hidden="true"><td colspan="${grade.colunas}" style="height:${altura}px"></td></tr>`;
+  }
+
+  // Desenha só as linhas visíveis. Com rolagemAlvo, desenha nessa posição e depois aplica a rolagem
+  // (a altura nova precisa existir antes, senão o navegador corta o scrollTop).
+  function desenharVisiveis(grade, forcar, rolagemAlvo) {
+    const area = elementos.sqlResultado;
+    const n = grade.linhas.length;
+    if (!grade.alturaLinha) {
+      grade.corpo.innerHTML = montarLinhasHtml(grade, 0, Math.min(n, 2 * MARGEM_LINHAS_GRADE));
+      const linhas = grade.corpo.rows;
+      if (linhas.length) {
+        const topo = linhas[0].getBoundingClientRect().top;
+        const base = linhas[linhas.length - 1].getBoundingClientRect().bottom;
+        grade.alturaLinha = (base - topo) / linhas.length;
+      }
+      if (!(grade.alturaLinha > 0)) grade.alturaLinha = 24;
+      forcar = true;
+    }
+    const h = grade.alturaLinha;
+    const rolagem = Math.max(0, (rolagemAlvo === undefined ? area.scrollTop : rolagemAlvo) - grade.cabecalho.offsetHeight);
+    let inicio = Math.floor(rolagem / h) - MARGEM_LINHAS_GRADE;
+    let fim = Math.ceil((rolagem + (area.clientHeight || 600)) / h) + MARGEM_LINHAS_GRADE;
+    inicio = Math.min(Math.max(0, Math.floor(inicio / PASSO_DESENHO) * PASSO_DESENHO), n);
+    fim = Math.max(inicio, Math.min(n, Math.ceil(fim / PASSO_DESENHO) * PASSO_DESENHO));
+    if (!forcar && inicio === grade.inicio && fim === grade.fim) return;
+    grade.inicio = inicio;
+    grade.fim = fim;
+    grade.corpo.innerHTML =
+      (inicio > 0 ? linhaEspaco(grade, inicio * h) : "") +
+      montarLinhasHtml(grade, inicio, fim) +
+      (fim < n ? linhaEspaco(grade, (n - fim) * h) : "");
+    if (rolagemAlvo !== undefined) area.scrollTop = rolagemAlvo;
+  }
+
+  function ajustarColunaNumero(grade) {
+    const maior = Math.max(grade.maiorNumero, grade.total || 0, grade.offset + grade.linhas.length);
+    grade.maiorNumero = maior;
+    const digitos = Math.max(3, String(maior).length);
+    if (digitos <= grade.digitosNumero || !grade.definirLargura) return;
+    grade.digitosNumero = digitos;
+    grade.definirLargura(0, larguraColunaNumero(grade.tabela, maior));
+  }
+
+  function atualizarSituacaoGrade(grade) {
+    if (grade !== gradeAtual) return;
+    const d = grade.dados;
+    const n = grade.linhas.length;
+    const completo = !grade.sessao && !grade.erro
+      ? true
+      : grade.total !== null && grade.offset === 0 && n >= grade.total;
+    let texto;
+    if (completo) {
+      texto = `<b>${formatarNumero(n)}</b> ${n === 1 ? "linha retornada" : "linhas retornadas"}`;
+    } else {
+      const de = grade.total !== null
+        ? `de <b>${formatarNumero(grade.total)}</b>`
+        : `<span title="O total aparece quando a rolagem chegar ao fim do resultado">· há mais linhas${grade.sessao ? " (carregam ao rolar)" : ""}</span>`;
+      texto = `Linhas <b>${formatarNumero(grade.offset + 1)}</b> a <b>${formatarNumero(grade.offset + n)}</b> na tela ${de}`;
+    }
+    texto += ` · ${d.elapsed_ms} ms`;
+    if (d.truncated) {
+      texto += ` · <span class="warn">limitado a ${formatarNumero(d.limit)} linhas (este comando não usa blocos; use WHERE/LIMIT para refinar)</span>`;
+    }
+    if (grade.carregando) texto += ` · <span class="carregando-bloco">carregando ${formatarNumero(grade.tamanhoBloco)} linhas…</span>`;
+    if (grade.erro) texto += ` · <span class="warn">${escaparHtml(grade.erro)}</span>`;
+    elementos.sqlSituacao.innerHTML = texto;
+  }
+
+  function verificarBordas(grade) {
+    if (grade !== gradeAtual || grade.carregando || grade.erro || !grade.sessao) return;
+    const n = grade.linhas.length;
+    if (grade.temMaisDepois && grade.fim >= n - LIMIAR_CARREGAR) {
+      carregarBloco(grade, grade.offset + n, "frente");
+    } else if (grade.offset > 0 && grade.inicio <= LIMIAR_CARREGAR) {
+      carregarBloco(grade, Math.max(0, grade.offset - grade.tamanhoBloco), "tras");
+    }
+  }
+
+  function agendarDesenho(grade) {
+    if (grade.quadroAgendado) return;
+    grade.quadroAgendado = true;
+    requestAnimationFrame(() => {
+      grade.quadroAgendado = false;
+      if (grade !== gradeAtual) return;
+      desenharVisiveis(grade, false);
+      verificarBordas(grade);
+    });
+  }
+
+  async function carregarBloco(grade, offsetAlvo, direcao) {
+    grade.carregando = true;
+    atualizarSituacaoGrade(grade);
+    try {
+      const resposta = await enviarJson("/api/query/bloco", { sessao: grade.sessao, offset: offsetAlvo });
+      if (grade !== gradeAtual) return;
+      const bloco = resposta.data;
+      const area = elementos.sqlResultado;
+      const h = grade.alturaLinha;
+      const limiteJanela = MAX_BLOCOS_JANELA * grade.tamanhoBloco;
+      let rolagem = area.scrollTop;
+      if (bloco.total !== null && bloco.total !== undefined) grade.total = bloco.total;
+      if (direcao === "frente") {
+        grade.linhas = grade.linhas.concat(bloco.rows);
+        grade.temMaisDepois = !!bloco.tem_mais;
+        if (grade.linhas.length > limiteJanela) {
+          const sai = grade.linhas.length - limiteJanela;
+          grade.linhas = grade.linhas.slice(sai);
+          grade.offset += sai;
+          rolagem -= sai * h;
+        }
+      } else {
+        const entram = grade.offset - offsetAlvo;
+        grade.linhas = bloco.rows.slice(0, entram).concat(grade.linhas);
+        grade.offset = offsetAlvo;
+        rolagem += entram * h;
+        if (grade.linhas.length > limiteJanela) {
+          grade.linhas = grade.linhas.slice(0, limiteJanela);
+          grade.temMaisDepois = true;
+        }
+      }
+      grade.dados.rows = grade.linhas;
+      desenharVisiveis(grade, true, Math.max(0, rolagem));
+      ajustarColunaNumero(grade);
+    } catch (erro) {
+      if (grade !== gradeAtual) return;
+      grade.erro = String(erro.message || erro);
+    } finally {
+      grade.carregando = false;
+      atualizarSituacaoGrade(grade);
+      if (grade === gradeAtual && !grade.erro) agendarDesenho(grade);
+    }
+  }
+
+  function renderizarResultado(dados, sql) {
+    fecharSessaoServidor(encerrarGrade());
     ultimoResultado = dados;
+    ultimoSql = sql || dados.sql || "";
     const temColunas = dados.columns && dados.columns.length;
     elementos.btnCsv.disabled = !dados.rows.length;
-    elementos.btnExcel.disabled = !temColunas || !dados.rows.length;
-    const aviso = dados.truncated
-      ? ` · <span class="warn">limitado a ${dados.limit} linhas (use WHERE/LIMIT para refinar)</span>`
-      : "";
+    habilitarExcel(temColunas && dados.rows.length);
     if (!temColunas) {
       elementos.sqlSituacao.innerHTML = `${escaparHtml(dados.status || "OK")} · ${dados.elapsed_ms} ms`;
       const afetadas = dados.rowcount >= 0 ? `<br>Linhas afetadas: ${dados.rowcount}` : "";
       elementos.sqlResultado.innerHTML = `<pre class="sql-ok">${escaparHtml(dados.status || "Comando executado")}${afetadas}</pre>`;
       return;
     }
-    const n = dados.row_count;
-    const rotulo = n === 1 ? "linha retornada" : "linhas retornadas";
-    elementos.sqlSituacao.innerHTML = `<b>${n.toLocaleString("pt-BR")}</b> ${rotulo} · ${dados.elapsed_ms} ms${aviso}`;
     const cabecalho = `<th class="th-rownum" title="Número da linha">#</th>` + dados.columns.map(celulaCabecalho).join("");
     const grupoColunas = `<colgroup><col>${dados.columns.map(() => "<col>").join("")}</colgroup>`;
-    elementos.sqlResultado.onscroll = null;
+    elementos.sqlResultado.scrollTop = 0;
     if (!dados.rows.length) {
+      elementos.sqlSituacao.innerHTML = `<b>0</b> linhas retornadas · ${dados.elapsed_ms} ms`;
       elementos.sqlResultado.innerHTML = `<table class="grid">${grupoColunas}<thead><tr>${cabecalho}</tr></thead></table><p class="muted">Nenhuma linha retornada.</p>`;
       ativarRedimensionamento(elementos.sqlResultado.querySelector("table.grid"));
       return;
     }
 
-    elementos.sqlResultado.innerHTML = `<table class="grid">${grupoColunas}<thead><tr>${cabecalho}</tr></thead><tbody></tbody></table><div class="grid-more"></div>`;
-    const corpoTabela = elementos.sqlResultado.querySelector("tbody");
-    const caixaMais = elementos.sqlResultado.querySelector(".grid-more");
-    let renderizadas = 0;
-
-    function montarLinha(r, idx) {
-      const linhaTr = document.createElement("tr");
-      let htmlLinha = `<td class="rownum">${idx + 1}</td>`;
-      for (let j = 0; j < r.length; j++) {
-        htmlLinha += `<td>${formatarCelula(r[j])}</td>`;
-      }
-      linhaTr.innerHTML = htmlLinha;
-      return linhaTr;
-    }
-
-    function adicionarLote() {
-      if (renderizadas >= dados.rows.length) return;
-      const fim = Math.min(renderizadas + TAMANHO_LOTE_GRADE, dados.rows.length);
-      const fragmento = document.createDocumentFragment();
-      for (let i = renderizadas; i < fim; i++) {
-        fragmento.appendChild(montarLinha(dados.rows[i], i));
-      }
-      corpoTabela.appendChild(fragmento);
-      renderizadas = fim;
-      atualizarMais();
-    }
-
-    function atualizarMais() {
-      if (renderizadas >= dados.rows.length) {
-        caixaMais.innerHTML = "";
-        elementos.sqlResultado.onscroll = null;
-        return;
-      }
-      const faltam = dados.rows.length - renderizadas;
-      const prox = Math.min(TAMANHO_LOTE_GRADE, faltam);
-      caixaMais.innerHTML = `<span>Mostrando ${renderizadas.toLocaleString("pt-BR")} de ${dados.rows.length.toLocaleString("pt-BR")} linhas</span><button type="button" class="grid-more-btn">Carregar mais (+${prox})</button>`;
-      caixaMais.querySelector(".grid-more-btn").addEventListener("click", adicionarLote);
-    }
-
-    elementos.sqlResultado.onscroll = () => {
-      if (renderizadas >= dados.rows.length) return;
-      if (elementos.sqlResultado.scrollTop + elementos.sqlResultado.clientHeight >= elementos.sqlResultado.scrollHeight - 240) {
-        adicionarLote();
-      }
+    elementos.sqlResultado.innerHTML = `<table class="grid">${grupoColunas}<thead><tr>${cabecalho}</tr></thead><tbody></tbody></table>`;
+    const tabela = elementos.sqlResultado.querySelector("table.grid");
+    const grade = {
+      dados,
+      sessao: dados.sessao || null,
+      offset: 0,
+      linhas: dados.rows,
+      total: dados.total !== undefined && dados.total !== null ? dados.total : (dados.sessao ? null : dados.rows.length),
+      temMaisDepois: !!dados.tem_mais,
+      tamanhoBloco: dados.tamanho_bloco || TAMANHO_BLOCO_PADRAO,
+      carregando: false,
+      erro: null,
+      alturaLinha: 0,
+      inicio: -1,
+      fim: -1,
+      maiorNumero: 0,
+      digitosNumero: 0,
+      colunas: dados.columns.length + 1,
+      tabela,
+      corpo: tabela.tBodies[0],
+      cabecalho: tabela.tHead,
+      definirLargura: null,
+      quadroAgendado: false,
     };
-
-    adicionarLote();
-    ativarRedimensionamento(elementos.sqlResultado.querySelector("table.grid"));
+    gradeAtual = grade;
+    desenharVisiveis(grade, true);
+    grade.definirLargura = ativarRedimensionamento(tabela);
+    ajustarColunaNumero(grade);
+    atualizarSituacaoGrade(grade);
+    elementos.sqlResultado.onscroll = () => agendarDesenho(grade);
   }
 
+  window.addEventListener("resize", () => { if (gradeAtual) agendarDesenho(gradeAtual); });
+
   function renderizarErro(mensagem) {
+    fecharSessaoServidor(encerrarGrade());
     ultimoResultado = null;
     elementos.btnCsv.disabled = true;
-    elementos.btnExcel.disabled = true;
+    habilitarExcel(false);
     elementos.sqlSituacao.textContent = "";
     elementos.sqlResultado.innerHTML = `<pre class="sql-error">${escaparHtml(mensagem)}</pre>`;
   }
@@ -1165,14 +1359,15 @@
     elementos.btnExecutar.disabled = true;
     elementos.sqlSituacao.textContent = "Executando…";
     try {
+      const anterior = encerrarGrade();
       const resposta = await fetch("/api/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sql }),
+        body: JSON.stringify({ sql, fechar: anterior }),
       });
       const corpoJson = await resposta.json();
       if (!resposta.ok || corpoJson.ok === false) throw new Error(corpoJson.error || `HTTP ${resposta.status}`);
-      renderizarResultado(corpoJson.data);
+      renderizarResultado(corpoJson.data, sql);
     } catch (erro) {
       renderizarErro(String(erro.message || erro));
     } finally {
@@ -1216,9 +1411,28 @@
     }
   });
 
-  elementos.btnExcel.addEventListener("click", async () => {
-    if (!ultimoResultado || !ultimoResultado.rows.length) return;
-    const textoOriginal = elementos.btnExcel.textContent;
+  const TEXTO_BOTAO_EXCEL = "Exportar Excel (.xlsx)";
+  const TITULO_BOTAO_EXCEL = "Exporta todas as linhas da consulta (não só as que estão na tela)";
+
+  function baixarArquivo(url, nome) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = nome || "consulta.xlsx";
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  function restaurarBotaoExcel() {
+    elementos.btnExcel.textContent = TEXTO_BOTAO_EXCEL;
+    elementos.btnExcel.title = TITULO_BOTAO_EXCEL;
+    elementos.btnExcel.classList.remove("exportando");
+    habilitarExcel(ultimoResultado && ultimoResultado.rows.length);
+  }
+
+  // Resultado pequeno, sem sessão (ex.: preview, UPDATE ... RETURNING): o Excel sai das linhas da tela.
+  async function exportarExcelDaTela() {
     elementos.btnExcel.disabled = true;
     elementos.btnExcel.textContent = "Gerando Excel…";
     try {
@@ -1234,20 +1448,85 @@
       const arquivo = await resposta.blob();
       const disposicao = resposta.headers.get("Content-Disposition") || "";
       const achado = disposicao.match(/filename="([^"]+)"/);
-      const nome = achado ? achado[1] : "consulta.xlsx";
       const url = URL.createObjectURL(arquivo);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = nome;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      baixarArquivo(url, achado ? achado[1] : "consulta.xlsx");
+      // O Firefox perde o download se a URL for liberada na hora.
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (erro) {
       alert("Erro ao exportar Excel: " + (erro.message || erro));
     } finally {
-      elementos.btnExcel.textContent = textoOriginal;
-      elementos.btnExcel.disabled = !ultimoResultado || !ultimoResultado.rows.length;
+      restaurarBotaoExcel();
+    }
+  }
+
+  // Consulta de leitura: o servidor roda o SQL de novo e grava todas as linhas em disco; a tela só
+  // acompanha o progresso e o navegador baixa o arquivo pronto direto do servidor.
+  async function exportarExcelCompleto(sql) {
+    const atual = { token: null, cancelada: false };
+    exportacaoAtual = atual;
+    const botao = elementos.btnExcel;
+    botao.classList.add("exportando");
+    botao.title = "Clique para cancelar a exportação";
+    botao.textContent = "Preparando Excel… (cancelar)";
+    try {
+      const inicio = await enviarJson("/api/export/iniciar", { sql });
+      atual.token = inicio.data.token;
+      if (atual.cancelada) {
+        enviarJson("/api/export/cancelar", { token: atual.token }).catch(() => {});
+        return;
+      }
+      for (;;) {
+        await new Promise((resolver) => setTimeout(resolver, 1000));
+        if (atual.cancelada) return;
+        const situacao = (await chamarApi(`/api/export/situacao?token=${encodeURIComponent(atual.token)}`)).data;
+        if (atual.cancelada) return;
+        if (situacao.estado === "pronto") {
+          atual.baixando = true;
+          baixarArquivo(`/api/export/baixar?token=${encodeURIComponent(atual.token)}`, situacao.nome);
+          return;
+        }
+        if (situacao.estado === "erro") throw new Error(situacao.erro || "Falha ao gerar o Excel.");
+        if (situacao.estado === "cancelada") return;
+        botao.textContent = situacao.fase === "salvando"
+          ? `Finalizando Excel… ${formatarNumero(situacao.linhas)} linhas`
+          : `Gerando Excel… ${formatarNumero(situacao.linhas)} linhas (cancelar)`;
+      }
+    } catch (erro) {
+      if (!atual.cancelada) alert("Erro ao exportar Excel: " + (erro.message || erro));
+    } finally {
+      if (exportacaoAtual === atual) exportacaoAtual = null;
+      if (!exportacaoAtual) restaurarBotaoExcel();
+    }
+  }
+
+  function cancelarExportacao() {
+    const atual = exportacaoAtual;
+    if (!atual || atual.baixando) return;
+    if (!confirm("Cancelar a geração do Excel?")) return;
+    atual.cancelada = true;
+    if (atual.token) enviarJson("/api/export/cancelar", { token: atual.token }).catch(() => {});
+    exportacaoAtual = null;
+    restaurarBotaoExcel();
+  }
+
+  elementos.btnExcel.title = TITULO_BOTAO_EXCEL;
+  elementos.btnExcel.addEventListener("click", () => {
+    if (exportacaoAtual) {
+      cancelarExportacao();
+      return;
+    }
+    if (!ultimoResultado || !ultimoResultado.rows.length) return;
+    if (ultimoResultado.paginado && ultimoSql) exportarExcelCompleto(ultimoSql);
+    else exportarExcelDaTela();
+  });
+
+  window.addEventListener("pagehide", () => {
+    if (!navigator.sendBeacon) return;
+    const sessao = sessaoAtual();
+    if (sessao) navigator.sendBeacon("/api/query/fechar", JSON.stringify({ sessao }));
+    const atual = exportacaoAtual;
+    if (atual && atual.token && !atual.baixando) {
+      navigator.sendBeacon("/api/export/cancelar", JSON.stringify({ token: atual.token }));
     }
   });
 
@@ -1983,8 +2262,9 @@
     if (grafo) grafo.elements().remove();
     listaEsquemas = [];
     elementos.listaEsquemas.innerHTML = "";
+    encerrarGrade();
     ultimoResultado = null;
-    elementos.btnExcel.disabled = true;
+    habilitarExcel(false);
     elementos.btnCsv.disabled = true;
     elementos.sqlSituacao.textContent = "";
     elementos.sqlResultado.innerHTML =
@@ -2006,6 +2286,7 @@
     elementos.btnEscrita.disabled = true;
     try {
       const resposta = await enviarJson("/api/escrita", { ativa: ligar });
+      invalidarSessaoGrade("O modo de escrita mudou");
       aplicarStatusNuvem(resposta.data);
     } catch (erro) {
       alert(String(erro.message || erro));

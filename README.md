@@ -160,6 +160,23 @@ Troque `DUMP_ARQUIVO` no `.env` e rode `docker compose up -d consulta-banco`.
 - **View**: consulta salva no banco, não guarda dados; use como uma tabela no `FROM`.
   **View materializada**: guarda o resultado; só atualiza com `REFRESH MATERIALIZED VIEW`.
 
+## 8. Resultados grandes e Excel completo
+
+- Não há limite de linhas. A consulta traz **50 mil linhas por vez**; ao rolar perto do fim, vêm mais
+  50 mil, e assim até o final. A tela guarda no máximo 100 mil linhas: as que ficaram muito para trás
+  saem e voltam do banco se você rolar para cima. A barra mostra `Linhas A a B na tela de N` (o total
+  `N` aparece quando a rolagem chega ao fim). A coluna `#` cresce para caber números grandes.
+- **Exportar Excel** leva **todas** as linhas da consulta, não só as da tela: o servidor roda o SQL de
+  novo (sempre em modo leitura), grava o arquivo em disco e o navegador baixa quando fica pronto. O
+  botão mostra quantas linhas já foram gravadas; clicar nele de novo cancela. Acima de 1.048.575 linhas
+  (limite de uma aba do Excel) o arquivo ganha as abas `Consulta 2`, `Consulta 3`... com a numeração
+  `#` contínua.
+- Resultado de comando (ex.: `UPDATE ... RETURNING`), de vários comandos juntos ou de **Ver dados**
+  mostra até 50 mil linhas e exporta as linhas da tela.
+- **Copiar CSV** copia as linhas carregadas na tela (até 100 mil).
+- Uma consulta parada há mais de 5 minutos é encerrada no banco; ao rolar de novo, a barra pede para
+  rodar outra vez. O mesmo acontece ao trocar de banco ou ligar/desligar a escrita.
+
 ## Variáveis (`.env`)
 
 | Variável | Para quê |
@@ -169,7 +186,7 @@ Troque `DUMP_ARQUIVO` no `.env` e rode `docker compose up -d consulta-banco`.
 | `BANCO_CONSULTA` | Banco que a página consulta. Igual ao `POSTGRES_DB`; só troque se o dump criar outro banco |
 | `CONTAINER` | Nome do container (padrão `consulta-banco`) |
 | `BANCO_PORTA` / `WEB_PORTA` | 5436 (Postgres) / 5056 (página) |
-| `LIMITE_LINHAS` / `TIMEOUT_CONSULTA_MS` | Teto de linhas por consulta (500) e tempo máximo (30 s) |
+| `TIMEOUT_CONSULTA_MS` | Tempo máximo de cada leitura (30 s; `0` = sem limite). Não há teto de linhas: `LIMITE_LINHAS` ficou obsoleto e, se estiver no `.env`, é ignorado |
 | `PERMITIR_ESCRITA` | `false` = somente leitura (padrão). `true` habilita o botão **Ativar escrita** (a escrita começa desligada) |
 
 Trocar `BANCO_CONSULTA` vale no botão **Atualizar**, sem reiniciar a página. Trocar portas ou
@@ -206,12 +223,13 @@ Todos os comandos abaixo devem ser executados **na pasta raiz do projeto** (`cd 
   ```powershell
   docker rm NOME_CONTAINER_ANTIGO
   ```
-- **Consultas cortadas em 500 linhas ou 30 segundos**: edite o `.env` na raiz do projeto para liberar:
+- **Consultas cortadas em 30 segundos**: edite o `.env` na raiz do projeto para liberar:
   ```env
   TIMEOUT_CONSULTA_MS=0
-  LIMITE_LINHAS=100000
   ```
-  `TIMEOUT_CONSULTA_MS=0` desativa o limite de tempo; `LIMITE_LINHAS` precisa ser um número positivo (não use `0`). O `.env` é relido a cada consulta, sem precisar reiniciar a página. *(Atenção: dezenas de milhares de linhas deixam a grade do navegador lenta — para volumes muito grandes, use `WHERE`/`LIMIT` ou conecte via DBeaver/pgAdmin.)*
+  `TIMEOUT_CONSULTA_MS=0` desativa o limite de tempo. O `.env` é relido a cada consulta, sem precisar reiniciar a página. Não existe mais teto de linhas (veja a seção 8); `LIMITE_LINHAS` pode ficar no `.env`, é ignorado.
+- **"Esta consulta expirou" ao rolar**: a consulta ficou mais de 5 minutos parada (ou o banco/escrita mudou) e foi encerrada no banco para não segurar transação aberta. Rode a consulta de novo.
+- **Excel lento em resultados muito grandes**: confira se o `lxml` está instalado no `.venv` (`.\.venv\Scripts\python.exe -m pip install -r requirements.txt`); sem ele o arquivo sai, só que mais devagar.
 - **"Container ... não está rodando"**: rode `docker compose up -d consulta-banco`.
 - **"dependências ausentes no .venv"** ou erro de `psycopg2`: rode `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`.
 - **Banco subiu vazio**: o log mostra `AVISO: dump nao encontrado`. Confira `DUMP_ARQUIVO` no `.env` e o arquivo em `dump\`; depois rode `docker compose down -v` e `docker compose up -d consulta-banco`.

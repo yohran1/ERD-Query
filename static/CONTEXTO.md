@@ -1,10 +1,10 @@
 # Contexto: `static/`
 
-Página única servida por `../backend/server.py` (pasta `ESTATICOS`). Sem build: HTML, CSS e
+Página única servida por `../server.py` (pasta `ESTATICOS`). Sem build: HTML, CSS e
 JavaScript puros, bibliotecas via CDN.
 
-**Estes três arquivos são mantidos idênticos aos do ERD local** (o `index.html` só pode diferir no
-título). Ao mudar aqui, avise para replicar lá.
+**Estes três arquivos são mantidos idênticos aos de `C:\oregon\consulta-externa\static`** (o
+`index.html` só pode diferir no título). Ao mudar aqui, copie para lá e confira os hashes.
 
 ## `index.html`
 - Carrega do CDN: Cytoscape, dagre, cytoscape-dagre, cytoscape-node-html-label (diagrama) e
@@ -20,7 +20,9 @@ título). Ao mudar aqui, avise para replicar lá.
 
 ## `app.js` (IIFE, sem módulos)
 Constantes e estado: `elementos` (referências do DOM), `grafo` (Cytoscape), `ultimoResultado`,
-`listaEsquemas`, `MAX_CARACTERES_CELULA` (300), `TAMANHO_LOTE_GRADE` (200), `LARGURA_CARTAO`.
+`ultimoSql`, `gradeAtual`, `exportacaoAtual`, `listaEsquemas`, `MAX_CARACTERES_CELULA` (300),
+`TAMANHO_BLOCO_PADRAO` (50 mil), `MAX_BLOCOS_JANELA` (2), `MARGEM_LINHAS_GRADE` (40), `LIMIAR_CARREGAR`
+(1500), `LARGURA_CARTAO`.
 
 | Área | Funções principais | Rotas usadas |
 |---|---|---|
@@ -31,31 +33,48 @@ Constantes e estado: `elementos` (referências do DOM), `grafo` (Cytoscape), `ul
 | Detalhe | `mostrarDetalhe`, `definirDetalheRecolhido`, `visualizarTabela` (Ver dados); views: `mostrarDetalheObjeto` (tipo, nota, colunas, Definição SQL), `usarNaConsulta` (escreve `SELECT * FROM esq.nome LIMIT 100;` no editor sem apagar o que já existe), `citarIdentificador` | `/api/preview`, `/api/objeto` |
 | Busca (lupa) | `agendarSugestoesTabela` (espera 80 ms), `atualizarSugestoesTabela`/`montarSugestoes` (sem limite: esquemas; com 2+ letras, tabelas/views de todos os esquemas; `esquema.` lista tudo do esquema), `desenharMaisSugestoes` (lotes de 100 ao rolar ou com as setas), `tipoObjeto` (rótulo tabela / view / view mat.), `abrirTabelaPesquisada`, `obterDetalheTabela` | `/api/autocomplete`, `/api/schema` |
 | Autocomplete | `carregarAutocomplete`, `sugestaoSql`, `tabelasNaConsulta`, `acharTabela`, `itemSugestao`; funções: `indexarFuncoes`, `funcoesComoItens`, `itemFuncao`, `FUNCOES_COMUNS` (descrição em português, aparecem primeiro) | `/api/autocomplete` (`data` e `funcoes`) |
-| Consulta SQL | `executarConsulta`, `consultaNoCursor`/`separarConsultas` (Ctrl+Enter roda só a consulta do cursor), `destacarTrecho`, `renderizarResultado`, `renderizarErro`, `celulaCabecalho`, `formatarCelula` | `/api/query` |
-| Colunas | `ativarRedimensionamento`, `larguraNatural` (arrastar a alça `.redimensionador`; duplo clique ajusta) | — |
-| Exportar | `paraCsv` (Copiar CSV), botão Excel | `/api/export-xlsx` |
+| Consulta SQL | `executarConsulta` (manda `fechar` com a sessão anterior), `consultaNoCursor`/`separarConsultas` (Ctrl+Enter roda só a consulta do cursor), `destacarTrecho`, `renderizarResultado`, `renderizarErro`, `celulaCabecalho`, `formatarCelula` | `/api/query` |
+| Grade em blocos | `desenharVisiveis`, `montarLinhasHtml`, `linhaEspaco`, `agendarDesenho`, `verificarBordas`, `carregarBloco` (frente/trás), `atualizarSituacaoGrade`, `encerrarGrade`, `fecharSessaoServidor`, `invalidarSessaoGrade`, `sessaoAtual` | `/api/query/bloco`, `/api/query/fechar` |
+| Colunas | `ativarRedimensionamento` (devolve `definirLargura`), `larguraNatural` (arrastar a alça `.redimensionador`; duplo clique ajusta), `larguraColunaNumero`/`ajustarColunaNumero` (coluna `#` pelo número de dígitos) | — |
+| Exportar | `paraCsv` (Copiar CSV: linhas carregadas na tela); Excel: `exportarExcelCompleto` (resultado em blocos: gera no servidor e baixa pelo navegador), `exportarExcelDaTela` (resultado sem sessão), `cancelarExportacao`, `baixarArquivo`, `restaurarBotaoExcel`, `habilitarExcel` | `/api/export/iniciar`, `/api/export/situacao`, `/api/export/baixar`, `/api/export/cancelar`, `/api/export-xlsx` |
 | Consulta Nuvem | `carregarStatusNuvem`, `aplicarStatusNuvem` (selo com o nome da conexão), `mostrarAvisoConexao` (aviso único quando a última conexão não reabriu); painel: `abrirPainelConexoes`/`renderizarPainelConexoes` (Banco local, conexões salvas com Editar/Excluir, + Adicionar nova conexão), `escolherConexao` (`confirm`, ativa por id e chama `trocarDeBanco`), `excluirConexao`; modal: `abrirModalNuvem(conexao)`, `testarNuvem`, `salvarNuvem` (testa e salva); `trocarDeBanco` (limpa diagrama, lupa, pastas, Detalhe, resultado, autocomplete e relê tudo; `versaoBanco` descarta respostas atrasadas) | `/api/nuvem/status`, `/api/nuvem/testar`, `/api/nuvem/salvar`, `/api/nuvem/excluir`, `/api/nuvem/ativar` |
-| Escrita | `alternarEscrita` (`confirm` ao ligar), `aplicarEstadoEscrita` (`#btn-escrita` Ativar/Desativar; desabilitado com `PERMITIR_ESCRITA=false`), `atualizarFaixaEscrita` (`#banner-escrita`) | `/api/escrita`, `/api/meta` |
+| Escrita | `alternarEscrita` (`confirm` ao ligar), `aplicarEstadoEscrita` (`#btn-escrita` Ativar/Desativar), `atualizarFaixaEscrita` (`#banner-escrita`) | `/api/escrita`, `/api/meta` |
 | Utilitários | `chamarApi`, `escaparHtml`, `definirSobreposicao`, `mostrarAba` | — |
 
-Grade de resultado (`renderizarResultado`):
+Grade de resultado (`renderizarResultado` e `gradeAtual`):
 1. Monta `<table class="grid">` com `<colgroup>` (uma `<col>` por coluna, incluindo `#`).
-2. Mostra lotes de 200 linhas (`adicionarLote`; mais ao rolar ou em **Carregar mais**).
-3. Depois do 1º lote, `ativarRedimensionamento` congela as larguras medidas nos `<col>` e liga a
-   classe `grade-fixa` (`table-layout: fixed`). Arrastar: mínimo 40 px. Duplo clique: largura do
-   conteúdo das linhas já exibidas (até 1000 linhas), máximo 800 px.
-4. Texto acima de 300 caracteres aparece cortado só na tela; CSV e Excel levam o valor completo.
+2. O servidor manda o 1º bloco (até 50 mil linhas) e, se houver mais, uma `sessao`. A tela guarda no
+   máximo 2 blocos (100 mil linhas) e só desenha as linhas visíveis mais 40 de margem, entre dois
+   `<tr class="espaco">` com a altura das linhas não desenhadas (altura de linha medida no 1º desenho).
+3. Perto do fim da janela (`LIMIAR_CARREGAR`), busca o próximo bloco; com 3 blocos, o mais antigo sai
+   e o `scrollTop` é corrigido. Perto do topo com `offset > 0`, busca de novo o bloco anterior. A barra
+   mostra "Linhas A a B na tela de N" (o total aparece quando a rolagem chega ao fim).
+4. `ativarRedimensionamento` congela as larguras medidas nos `<col>` e liga a classe `grade-fixa`
+   (`table-layout: fixed`). Arrastar: mínimo 40 px. Duplo clique: largura do conteúdo das linhas
+   desenhadas, máximo 800 px. A coluna `#` cresce sozinha com o número de dígitos.
+5. Zebra pela classe `par` (número da linha), não por `nth-child` (a grade virtual quebraria).
+6. Texto acima de 300 caracteres aparece cortado só na tela; CSV e Excel levam o valor completo.
+7. A sessão é fechada ao rodar outra consulta, ao trocar de banco e ao sair da página
+   (`navigator.sendBeacon` no `pagehide`); trocar o modo de escrita a invalida (aviso na barra).
+
+Excel do resultado em blocos: `/api/export/iniciar` com o SQL; a tela consulta `/api/export/situacao`
+a cada 1 s (texto do botão com as linhas gravadas; clicar de novo cancela) e, pronto, baixa por um
+link `<a download>` para `/api/export/baixar` (o navegador grava direto em disco: Chrome, Edge e
+Firefox).
 
 Chaves JSON lidas do backend (contrato, **não traduzir**): `ok`, `error`, `meta`, `schemas`, `data`,
 `columns`, `rows`, `row_count`, `truncated`, `limit`, `elapsed_ms`, `status`, `rowcount`, `name`,
-`type`, `table`, `source`, `pk`, `fk`, `nullable`, entre outras.
+`type`, `table`, `source`, `pk`, `fk`, `nullable`, `paginado`, `sessao`, `offset`, `tem_mais`, `total`,
+`tamanho_bloco`, `token`, `estado`, `fase`, `linhas`, `erro`, `nome`, entre outras.
 
 ## `style.css`
 - Tema escuro com variáveis em `:root` (`--accent`, `--pk`, `--fk`, `--panel-border`...).
 - `#canvas-wrap`: fundo pontilhado; `#cy` e o canvas ficam transparentes (as linhas aparecem por cima).
-- `table.grid`: cabeçalho fixo (`position: sticky`), coluna `#` fixa à esquerda, células com
-  reticências; `.grade-fixa` e `.redimensionador` para o ajuste de largura;
-  `body.redimensionando-coluna` bloqueia seleção de texto durante o arraste.
+- `table.grid`: cabeçalho fixo (`position: sticky`), coluna `#` fixa à esquerda (`tabular-nums`, sem
+  reticências), células com reticências; `tr.par` (zebra), `tr.espaco` (espaçadores da grade virtual);
+  `#sql-result` com `overflow-anchor: none` (sem isso a rolagem pula no Chrome/Edge);
+  `.grade-fixa` e `.redimensionador` para o ajuste de largura; `body.redimensionando-coluna` bloqueia
+  seleção de texto durante o arraste; `#btn-xlsx.exportando` e `.carregando-bloco`.
 - Consulta Nuvem: `.selo-conexao(.nuvem)`, `.nuvem-ativa` (borda nos botões com a nuvem em uso),
   `.painel-conexoes`, `.conexao-item(.em-uso)`, `.conexao-adicionar`, `.aviso-conexao`,
   `.modal-fundo`, `.modal-nuvem`, `.modal-linha`, `.nuvem-status(.ok|.erro)`, `#btn-escrita.escrita-ativa`.
@@ -64,5 +83,7 @@ Chaves JSON lidas do backend (contrato, **não traduzir**): `ok`, `error`, `meta
 
 ## Validação
 `node --check static/app.js`; abrir a página, F12 sem erros, testar Diagrama, Consulta SQL, ajuste de
-colunas, Carregar mais, Ver dados, CSV e Excel, a lupa (rolar e setas além de 100 itens), as pastas
-de um esquema e o painel de conexões. Testar também no Firefox.
+colunas, rolagem de um resultado com mais de 100 mil linhas até o fim e de volta ao topo (número da
+linha batendo com os dados, coluna `#` sem cortar), Ver dados, CSV, Excel completo (e cancelar), a lupa
+(rolar e setas além de 100 itens), as pastas de um esquema e o painel de conexões. Testar também no
+Firefox e no Edge.
