@@ -11,7 +11,8 @@ navegador (static/)  --HTTP-->  backend/server.py (127.0.0.1:WEB_PORTA, padrão 
                                    |-- consulta SQL / Ver dados: psycopg2 -> localhost:BANCO_PORTA (padrão 5436)
                                    |-- Consulta Nuvem (opcional): psycopg2 -> PostgreSQL externo salvo no nuvem.json
                                    |     (catálogo read only; a tela inteira troca para ele)
-                                   |-- Exportar Excel: openpyxl
+                                   |-- resultados em blocos de 50 mil (cursor no banco, sem teto total)
+                                   |-- Exportar Excel: openpyxl (todas as linhas, gravadas em disco)
 container Docker <CONTAINER> (postgres:17, docker-compose.yml)
    |-- na 1ª subida restaura dump/<DUMP_ARQUIVO> via docker/initdb/01-restaurar-dump.sh
 ```
@@ -26,7 +27,7 @@ container Docker <CONTAINER> (postgres:17, docker-compose.yml)
 | `start-consulta.ps1` | Confere `.venv`, dependências (`psycopg2`, `openpyxl`), container e porta; abre o navegador e roda `backend/server.py` | `.env` (`WEB_PORTA`, `CONTAINER`), `.venv`, `backend/server.py` |
 | `start-consulta.bat` | Atalho para o `.ps1` no cmd | `start-consulta.ps1` |
 | `stop-consulta.ps1` | Mata o processo que escuta em `WEB_PORTA` e faz `docker compose stop consulta-banco` | `.env`, `docker-compose.yml` |
-| `requirements.txt` | `psycopg2-binary`, `openpyxl` | `.venv` |
+| `requirements.txt` | `psycopg2-binary`, `openpyxl`, `lxml` (acelera o Excel) | `.venv` |
 | `README.md` | Manual do usuário | — |
 | `AGENTS.md` | Regras para IA | — |
 | `nuvem.json` (não versionado, criado pelo botão Salvar da Consulta Nuvem) | Conexões salvas do PostgreSQL externo, com senha, e a última usada (reaberta ao iniciar) | `backend/nuvem.py` |
@@ -47,6 +48,8 @@ container Docker <CONTAINER> (postgres:17, docker-compose.yml)
 `DUMP_ARQUIVO`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `BANCO_CONSULTA`, `BANCO_PORTA`,
 `WEB_PORTA`, `CONTAINER`, `LIMITE_LINHAS`, `TIMEOUT_CONSULTA_MS`, `PERMITIR_ESCRITA`. Padrões em
 `backend/config.py` (`PADROES`). O `.env` é relido a cada chamada: mudar vale no próximo Atualizar.
+`LIMITE_LINHAS` ficou obsoleto (o resultado vem em blocos, sem teto): é lido e ignorado, para `.env`
+antigos não quebrarem.
 
 ## Cuidados
 

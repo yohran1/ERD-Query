@@ -839,13 +839,14 @@ li.CodeMirror-hint-active .hint-funcao { color: #e0e7ff; }
 #sql-result {
   flex: 1;
   overflow: auto;
+  /* A grade troca as linhas desenhadas ao rolar; sem isso o Chrome/Edge "ancoram" e a rolagem pula. */
+  overflow-anchor: none;
   padding: 0 12px 12px 0;
 }
 
 #sql-result .muted { color: var(--muted); font-size: 13px; margin-left: 12px; }
 #sql-result .sql-error,
-#sql-result .sql-ok,
-#sql-result .grid-more { margin-left: 12px; }
+#sql-result .sql-ok { margin-left: 12px; }
 
 .sql-error {
   color: #fecaca;
@@ -894,7 +895,14 @@ table.grid th .th-name .tag.fk { background: #1e3d28; color: var(--fk); }
 table.grid th .th-type { font-weight: 400; font-size: 10px; color: var(--muted); }
 table.grid th .th-fk { font-weight: 400; font-size: 10px; color: var(--fk); }
 
-table.grid tr:nth-child(even) td { background: #141c27; }
+table.grid tr.par td { background: #141c27; }
+
+/* Espaçadores da grade virtual: ocupam a altura das linhas que não estão desenhadas. */
+table.grid tr.espaco td {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 
 table.grid .null { color: var(--muted); font-style: italic; }
 
@@ -907,6 +915,8 @@ table.grid tr td.rownum {
   color: var(--muted);
   background: var(--table-header);
   cursor: default;
+  font-variant-numeric: tabular-nums;
+  text-overflow: clip;
 }
 table.grid th.th-rownum { z-index: 3; }
 table.grid td.rownum { z-index: 1; user-select: none; }
@@ -940,31 +950,12 @@ body.redimensionando-coluna * {
   user-select: none;
 }
 #sql-status b { color: var(--text); }
+#sql-status .carregando-bloco { color: var(--accent); }
 
-.grid-more {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 4px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.grid-more:empty { display: none; }
-
-.grid-more-btn {
-  background: var(--table-bg);
-  color: var(--text);
-  border: 1px solid var(--panel-border);
-  border-radius: 5px;
-  padding: 4px 10px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.grid-more-btn:hover {
-  background: var(--table-header);
+#btn-xlsx.exportando {
   border-color: var(--accent);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 
 #empty, #loading, #error {

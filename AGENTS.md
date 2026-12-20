@@ -36,12 +36,18 @@ Só depois disso, abra o código. Se a mudança atravessa pastas (ex.: nova rota
   `*.backup`), `logs/*.log` nem `info.txt`. Não copiar dados do banco, senhas, endereços de servidores reais
   ou nomes de clientes/empresas para código, comentários, documentação, issues ou mensagens de commit.
 - **Sem dependências novas sem necessidade**: o backend usa só a biblioteca padrão do Python +
-  `psycopg2-binary` + `openpyxl` (`requirements.txt`). A página usa CDN (Cytoscape, dagre, CodeMirror).
+  `psycopg2-binary` + `openpyxl` + `lxml` (opcional, acelera o Excel do openpyxl) (`requirements.txt`).
+  A página usa CDN (Cytoscape, dagre, CodeMirror).
+- **Resultados grandes**: leitura simples vem em blocos de 50 mil por um cursor no banco (sessão com
+  token); a tela guarda no máximo 2 blocos e desenha só as linhas visíveis. Não voltar a carregar o
+  resultado inteiro no navegador. A exportação completa roda o SQL de novo **sempre em só leitura** e
+  grava em disco (`gerar_xlsx_streaming`); nunca reexecutar comandos que alteram dados.
 - **Espelhamento com o ERD local**: `static/app.js`, `static/style.css`, `backend/erros_pg.py`,
   `backend/export_xlsx.py` e `backend/nuvem.py` são mantidos **idênticos** a uma cópia do ERD local do desenvolvedor
   (`static/index.html` difere só se o título mudar). O trecho de `backend/consulta.py` abaixo da linha
-  `# ---------- daqui para baixo o código é igual no consulta-externa ----------` também é igual, exceto
-  `application_name`. Ao mudar um desses, avise para replicar na outra cópia.
+  `# ---------- daqui para baixo o código é igual no consulta-externa ----------` também é igual (o
+  `application_name` vem de `NOME_APLICACAO`, acima da linha). Ao mudar um desses, avise para replicar
+  na outra cópia.
 - **Cache do navegador**: ao alterar `static/app.js` ou `static/style.css`, suba o `?v=N` em
   `static/index.html`.
 
@@ -53,8 +59,9 @@ node --check static\app.js
 ```
 
 Depois, com o container ligado: `.\start-consulta.ps1` e conferir no navegador **Diagrama**,
-**Consulta SQL** (executar, carregar mais, redimensionar coluna, Excel, CSV) e **Ver dados** no Detalhe,
-com o console (F12) sem erros.
+**Consulta SQL** (executar, rolar um resultado com mais de 100 mil linhas até o fim e de volta, coluna
+`#`, redimensionar coluna, Excel completo e cancelar, CSV) e **Ver dados** no Detalhe, com o console
+(F12) sem erros, no Chrome, Edge e Firefox.
 
 ## Commits
 

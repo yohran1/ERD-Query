@@ -12,7 +12,21 @@ from urllib.parse import parse_qs, urlparse
 import nuvem
 from catalog import obter_meta, obter_esquema, obter_objeto, invalidar_cache, listar_esquemas, listar_funcoes
 from config import carregar_env
-from consulta import ErroSql, executar_sql, obter_autocomplete, obter_tipos_objetos, pre_visualizar_tabela
+from consulta import (
+    ErroSql,
+    arquivo_exportacao,
+    buscar_bloco,
+    cancelar_exportacao,
+    concluir_download,
+    executar_sql,
+    fechar_sessao,
+    fechar_todas_sessoes,
+    iniciar_exportacao,
+    obter_autocomplete,
+    obter_tipos_objetos,
+    pre_visualizar_tabela,
+    situacao_exportacao,
+)
 from export_xlsx import gerar_xlsx
 
 TITULO = "Consulta externa"
@@ -93,6 +107,13 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
                     invalidar_cache()
                 self._enviar_json({"ok": True, "schemas": listar_esquemas(forcar=forcar)})
                 return
+            if caminho == "/api/export/situacao":
+                token = parametros_url.get("token", [""])[0]
+                self._enviar_json({"ok": True, "data": situacao_exportacao(token)})
+                return
+            if caminho == "/api/export/baixar":
+                self._enviar_arquivo_exportacao(parametros_url.get("token", [""])[0])
+                return
             if caminho == "/api/schema":
                 if forcar:
                     invalidar_cache()
@@ -120,6 +141,40 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
             traceback.print_exc()
             self._enviar_erro_json(500, str(excecao))
 
+    def _enviar_arquivo_exportacao(self, token: str) -> None:
+        caminho_arquivo, nome = arquivo_exportacao(token)
+        tamanho = caminho_arquivo.stat().st_size
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        self.send_header("Content-Disposition", f'attachment; filename="{nome}"')
+        self.send_header("Content-Length", str(tamanho))
+        self.end_headers()
+        try:
+            with open(caminho_arquivo, "rb") as arquivo:
+                while True:
+                    pedaco = arquivo.read(1024 * 1024)
+                    if not pedaco:
+                        break
+                    self.wfile.write(pedaco)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # Download interrompido pelo navegador: o arquivo fica disponível até expirar.
+            return
+        concluir_download(token)
+
+    def _tratar_rota_consulta(self, caminho: str, corpo: dict) -> dict | None:
+        if caminho == "/api/query":
+            return executar_sql(corpo.get("sql", ""), fechar_anterior=corpo.get("fechar"))
+        if caminho == "/api/query/bloco":
+            return buscar_bloco(str(corpo.get("sessao") or ""), int(corpo.get("offset") or 0))
+        if caminho == "/api/query/fechar":
+            fechar_sessao(str(corpo.get("sessao") or ""))
+            return {"fechada": True}
+        if caminho == "/api/export/iniciar":
+            return iniciar_exportacao(corpo.get("sql", ""))
+        if caminho == "/api/export/cancelar":
+            return cancelar_exportacao(str(corpo.get("token") or ""))
+        return None
+
     def _ler_corpo_json(self, tamanho_max: int) -> dict | None:
         tamanho = int(self.headers.get("Content-Length") or 0)
         if tamanho > tamanho_max:
@@ -141,10 +196,12 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
             alvo = corpo.get("id") or ("local" if corpo.get("ativa") is False else None)
             if not alvo:
                 raise ValueError("Informe a conexão (id) ou \"local\".")
+            fechar_todas_sessoes()
             dados = nuvem.ativar(str(alvo))
             invalidar_cache()
             return dados
         if caminho == "/api/escrita":
+            fechar_todas_sessoes()
             return nuvem.definir_escrita(bool(corpo.get("ativa")))
         return None
 
@@ -179,15 +236,17 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(dados)
                 return
-            if caminho != "/api/query":
+            if not (caminho.startswith("/api/query") or caminho.startswith("/api/export/")):
                 self._enviar_erro_json(404, "Rota não encontrada")
                 return
-            tamanho = int(self.headers.get("Content-Length") or 0)
-            if tamanho > TAMANHO_MAX_CORPO:
-                self._enviar_erro_json(413, "Consulta grande demais")
+            corpo = self._ler_corpo_json(TAMANHO_MAX_CORPO)
+            if corpo is None:
                 return
-            corpo = json.loads(self.rfile.read(tamanho).decode("utf-8") or "{}")
-            self._enviar_json({"ok": True, "data": executar_sql(corpo.get("sql", ""))})
+            dados = self._tratar_rota_consulta(caminho, corpo)
+            if dados is None:
+                self._enviar_erro_json(404, "Rota não encontrada")
+                return
+            self._enviar_json({"ok": True, "data": dados})
         except json.JSONDecodeError:
             self._enviar_erro_json(400, "Corpo da requisição inválido (JSON malformado).")
         except (ValueError, ErroSql, RuntimeError) as excecao:
