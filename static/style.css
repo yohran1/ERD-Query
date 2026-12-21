@@ -957,7 +957,6 @@ body.redimensionando-coluna * {
 #sql-status .executando {
   color: var(--accent);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 #sql-status .executando::before {

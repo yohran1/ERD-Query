@@ -997,20 +997,33 @@
 
   const novoIdExecucao = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 
+  // O que o banco está fazendo com a consulta (pg_stat_activity), quando ela passa de alguns segundos.
+  function textoEspera(espera) {
+    if (!espera || !espera.tipo) return "";
+    if (espera.tipo === "bloqueio") {
+      const pids = (espera.bloqueadores || []).join(", ");
+      return ` · esperando bloqueio de outra sessão${pids ? ` (pid ${pids})` : ""}`;
+    }
+    if (espera.tipo === "disco") return " · lendo do disco";
+    if (espera.tipo === "enviando") return " · enviando o resultado";
+    return " · processando";
+  }
+
   function mostrarSituacaoExecucao(execucao) {
     if (execucao !== execucaoAtual) return;
     const segundos = Math.floor((Date.now() - execucao.inicio) / 1000);
     const fase = TEXTO_FASE[execucao.fase] || (execucao.viuServidor ? "Recebendo o resultado…" : "Enviando a consulta…");
-    const texto = `${fase} · ${segundos} s`;
+    const espera = execucao.fase === "no_banco" ? textoEspera(execucao.espera) : "";
+    const texto = `${fase} · ${segundos} s${espera}`;
+    const dica = execucao.espera && execucao.espera.evento ? `Evento no banco: ${execucao.espera.evento}` : "";
     // Atualiza só o texto: recriar o botão a cada segundo poderia perder o clique em Cancelar.
-    if (execucao.elementoTexto && execucao.elementoTexto.isConnected) {
-      execucao.elementoTexto.textContent = texto;
-      return;
+    if (!execucao.elementoTexto || !execucao.elementoTexto.isConnected) {
+      elementos.sqlSituacao.innerHTML =
+        `<span class="executando"></span> <button type="button" class="acao-situacao" data-acao="cancelar-consulta" title="Cancela a consulta no banco">Cancelar</button>`;
+      execucao.elementoTexto = elementos.sqlSituacao.querySelector(".executando");
     }
-    elementos.sqlSituacao.innerHTML =
-      `<span class="executando"></span> <button type="button" class="acao-situacao" data-acao="cancelar-consulta" title="Cancela a consulta no banco">Cancelar</button>`;
-    execucao.elementoTexto = elementos.sqlSituacao.querySelector(".executando");
     execucao.elementoTexto.textContent = texto;
+    execucao.elementoTexto.title = dica;
   }
 
   async function acompanharExecucao(execucao) {
@@ -1024,6 +1037,7 @@
       if (corpo.ok && corpo.data) {
         if (corpo.data.fase !== "fora") {
           execucao.fase = corpo.data.fase;
+          execucao.espera = corpo.data.espera || null;
           execucao.viuServidor = true;
         } else if (execucao.viuServidor) {
           execucao.fase = null;
@@ -1499,6 +1513,7 @@
       controle: new AbortController(),
       inicio: Date.now(),
       fase: null,
+      espera: null,
       viuServidor: false,
       consultando: false,
       elementoTexto: null,
@@ -1682,7 +1697,7 @@
       return;
     }
     if (!ultimoResultado || !ultimoResultado.rows.length) return;
-    if (ultimoResultado.paginado && ultimoSql) exportarExcelCompleto(ultimoSql);
+    if ((ultimoResultado.paginado || ultimoResultado.limite_direto) && ultimoSql) exportarExcelCompleto(ultimoSql);
     else exportarExcelDaTela();
   });
 

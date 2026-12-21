@@ -45,7 +45,9 @@ Só depois disso, abra o código. Se a mudança atravessa pastas (ex.: nova rota
 - **Execução**: uma consulta por vez na página; toda execução nova (botão, Ctrl+Enter, Ver dados,
   troca de banco, saída da página) cancela a anterior no banco (`/api/query/cancelar`). Não deixar
   caminho que dispare `/api/query` sem passar por `executarConsulta`/`cancelarExecucaoAtual`. A
-  contagem do total sem LIMIT é sempre só leitura e com teto de 30 s.
+  contagem do total sem LIMIT é sempre só leitura e com teto de 30 s. Leitura com `LIMIT`/`FETCH`
+  final de até 50 mil vai pelo caminho direto (`limite_direto`), sem cursor: não forçar `DECLARE`
+  nesse caso (o plano do cursor não usa paralelismo e fica lento em tabela enorme).
 - **Espelhamento com o ERD local**: `static/app.js`, `static/style.css`, `backend/erros_pg.py`,
   `backend/export_xlsx.py` e `backend/nuvem.py` são mantidos **idênticos** a uma cópia do ERD local do desenvolvedor
   (`static/index.html` difere só se o título mudar). O trecho de `backend/consulta.py` abaixo da linha

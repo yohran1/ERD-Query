@@ -62,11 +62,13 @@ Execução: uma consulta por vez. Rodar outra (botão ou Ctrl+Enter), Ver dados,
 da página aborta o `fetch` (`AbortController`) e cancela no banco; resposta de execução substituída é
 ignorada. Enquanto roda, a barra mostra "Enviando a consulta…" (ainda não chegou ao servidor),
 "Conectando ao banco…", "Executando no banco…" ou "Recebendo o resultado…" com os segundos e o botão
-Cancelar (só o texto é atualizado, para não perder o clique). Se o resultado termina em LIMIT/FETCH
+Cancelar (só o texto é atualizado, para não perder o clique). Em "Executando no banco…", `textoEspera`
+acrescenta o que o banco faz (`espera` da situação: esperando bloqueio de outra sessão (pid), lendo
+do disco, enviando o resultado, processando) e o `title` mostra o evento. Se o resultado termina em LIMIT/FETCH
 (`tem_limite`), a linha `.total-sem-limite` mostra "Total sem LIMIT: calculando…" e depois o número,
 ou "não calculado" com o botão Contar de novo.
 
-Excel do resultado em blocos: `/api/export/iniciar` com o SQL; a tela consulta `/api/export/situacao`
+Excel do resultado em blocos ou de LIMIT pequeno que veio direto (`limite_direto`): `/api/export/iniciar` com o SQL; a tela consulta `/api/export/situacao`
 a cada 1 s (texto do botão com as linhas gravadas; clicar de novo cancela) e, pronto, baixa por um
 link `<a download>` para `/api/export/baixar` (o navegador grava direto em disco: Chrome, Edge e
 Firefox).
@@ -75,7 +77,7 @@ Chaves JSON lidas do backend (contrato, **não traduzir**): `ok`, `error`, `meta
 `columns`, `rows`, `row_count`, `truncated`, `limit`, `elapsed_ms`, `status`, `rowcount`, `name`,
 `type`, `table`, `source`, `pk`, `fk`, `nullable`, `paginado`, `sessao`, `offset`, `tem_mais`, `total`,
 `tamanho_bloco`, `tem_limite`, `token`, `estado`, `fase`, `linhas`, `erro`, `nome`, `id`, `segundos`,
-`cancelado`, `motivo`, `limite_ms`, entre outras.
+`cancelado`, `motivo`, `limite_ms`, `limite_direto`, `espera`, `tipo`, `evento`, `bloqueadores`, entre outras.
 
 ## `style.css`
 - Tema escuro com variáveis em `:root` (`--accent`, `--pk`, `--fk`, `--panel-border`...).
