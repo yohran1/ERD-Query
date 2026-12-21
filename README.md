@@ -183,6 +183,12 @@ Troque `DUMP_ARQUIVO` no `.env` e rode `docker compose up -d consulta-banco`.
   **Enviando a consulta…** (ainda não chegou ao servidor), **Conectando ao banco…**, **Executando no
   banco…** (o banco está processando; um `ORDER BY` em tabela enorme fica aqui) e **Recebendo o
   resultado…**. O botão **Cancelar** interrompe a consulta no próprio banco (local ou nuvem).
+- Depois de 5 s em **Executando no banco…**, a barra diz o que o banco está fazendo: **esperando
+  bloqueio de outra sessão (pid N)** (outra conexão segura a tabela; o pid ajuda a achá-la no
+  `pg_stat_activity`), **lendo do disco**, **enviando o resultado** ou **processando**.
+- Consulta de leitura que termina em `LIMIT` ou `FETCH FIRST` de até 50 mil linhas roda direto no
+  banco, como no DBeaver, e um `ORDER BY ... LIMIT` em tabela enorme responde no mesmo tempo. Sem
+  `LIMIT`, ou com `LIMIT` maior, o resultado continua vindo em blocos de 50 mil.
 - Rodar outra consulta (botão ou Ctrl+Enter) enquanto uma ainda roda cancela a anterior no banco e
   roda a nova; sair ou recarregar a página também cancela. Assim nenhuma consulta fica presa no banco
   nem ocupa o navegador.

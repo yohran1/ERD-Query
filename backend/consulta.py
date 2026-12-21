@@ -242,7 +242,11 @@ def _registrar_execucao(id_execucao: str | None) -> dict[str, Any] | None:
     id_execucao = str(id_execucao or "")
     if not _ID_EXECUCAO.match(id_execucao):
         return None
-    execucao = {"fase": "conectando", "inicio": time.time(), "conexao": None, "cancelado": False}
+    execucao = {
+        "fase": "conectando", "inicio": time.time(), "conexao": None, "cancelado": False,
+        "parametros": None, "pid": None, "removida": False, "auxiliar": None, "trava_espera": threading.Lock(),
+        "espera": None, "espera_em": 0.0, "espera_falhou": False,
+    }
     with _trava_execucoes:
         agora = time.time()
         for chave in [c for c, quando in _cancelamentos_antecipados.items() if agora - quando > 120]:
@@ -260,6 +264,14 @@ def _remover_execucao(id_execucao: str | None, execucao: dict[str, Any] | None) 
     with _trava_execucoes:
         if _execucoes.get(str(id_execucao)) is execucao:
             del _execucoes[str(id_execucao)]
+    execucao["removida"] = True
+    if execucao["trava_espera"].acquire(timeout=3):
+        try:
+            if execucao["auxiliar"] is not None:
+                _encerrar_conexao(execucao["auxiliar"], False)
+                execucao["auxiliar"] = None
+        finally:
+            execucao["trava_espera"].release()
 
 
 def _fase(execucao: dict[str, Any] | None, fase: str, conexao=None, verificar: bool = True) -> None:
@@ -267,6 +279,8 @@ def _fase(execucao: dict[str, Any] | None, fase: str, conexao=None, verificar: b
         return
     if conexao is not None:
         execucao["conexao"] = conexao
+        # Lido aqui, antes da consulta: outra thread não deve usar esta conexão enquanto ela executa.
+        execucao["pid"] = conexao.get_backend_pid()
     if verificar and execucao["cancelado"]:
         raise ExecucaoCancelada(MENSAGEM_CANCELADA)
     execucao["fase"] = fase
@@ -303,16 +317,67 @@ def cancelar_execucao(id_execucao: str | None) -> dict[str, Any]:
     return {"cancelada": True}
 
 
+ESPERA_APOS_S = 5
+INTERVALO_ESPERA_S = 5
+SQL_ESPERA = ("SELECT state, wait_event_type, wait_event, pg_blocking_pids(pid) "
+              "FROM pg_stat_activity WHERE pid = %s")
+
+
+def _classificar_espera(estado: str | None, tipo: str | None, evento: str | None,
+                        bloqueadores: list | None) -> dict[str, Any]:
+    if tipo == "Lock" or bloqueadores:
+        return {"tipo": "bloqueio", "evento": evento, "bloqueadores": list(bloqueadores or [])[:5]}
+    if tipo == "IO":
+        return {"tipo": "disco", "evento": evento, "bloqueadores": []}
+    if tipo == "Client" and evento == "ClientWrite":
+        return {"tipo": "enviando", "evento": evento, "bloqueadores": []}
+    return {"tipo": "processando", "evento": evento or estado, "bloqueadores": []}
+
+
+def _ler_espera(execucao: dict[str, Any]) -> dict[str, Any] | None:
+    """O que o backend da consulta está fazendo no banco (pg_stat_activity), numa conexão auxiliar."""
+    import psycopg2
+
+    if execucao["removida"] or not execucao["pid"] or not execucao["parametros"]:
+        return None
+    auxiliar = execucao["auxiliar"]
+    try:
+        if auxiliar is None or auxiliar.closed:
+            auxiliar = _conectar(execucao["parametros"], 2000)
+            auxiliar.set_session(autocommit=True, readonly=True)
+            execucao["auxiliar"] = auxiliar
+        with auxiliar.cursor() as cursor:
+            cursor.execute(SQL_ESPERA, (execucao["pid"],))
+            linha = cursor.fetchone()
+    except (psycopg2.Error, ErroSql):
+        execucao["espera_falhou"] = True
+        return None
+    if not linha:
+        return None
+    return _classificar_espera(*linha)
+
+
 def situacao_execucao(id_execucao: str | None) -> dict[str, Any]:
     with _trava_execucoes:
         execucao = _execucoes.get(str(id_execucao or ""))
         if execucao is None:
-            return {"fase": "fora", "segundos": None, "cancelado": False}
-        return {
-            "fase": execucao["fase"],
-            "segundos": round(time.time() - execucao["inicio"], 1),
-            "cancelado": execucao["cancelado"],
-        }
+            return {"fase": "fora", "segundos": None, "cancelado": False, "espera": None}
+        segundos = time.time() - execucao["inicio"]
+    if execucao["fase"] != "no_banco" or segundos < ESPERA_APOS_S or execucao["espera_falhou"]:
+        execucao["espera"] = None
+    elif time.time() - execucao["espera_em"] >= INTERVALO_ESPERA_S and execucao["trava_espera"].acquire(blocking=False):
+        # Uma leitura a cada INTERVALO_ESPERA_S, mesmo com a página perguntando a cada segundo.
+        try:
+            execucao["espera"] = _ler_espera(execucao)
+            execucao["espera_em"] = time.time()
+        finally:
+            execucao["trava_espera"].release()
+    return {
+        "fase": execucao["fase"],
+        "segundos": round(segundos, 1),
+        "cancelado": execucao["cancelado"],
+        "espera": execucao["espera"],
+    }
 
 
 def _conectar(parametros: dict[str, Any], tempo_limite_ms: int):
@@ -365,6 +430,7 @@ def _resposta_base(parametros: dict[str, Any], inicio: float) -> dict[str, Any]:
         "tem_mais": False,
         "total": None,
         "tem_limite": False,
+        "limite_direto": False,
         "tamanho_bloco": TAMANHO_BLOCO,
     }
 
@@ -525,6 +591,8 @@ def executar_sql(sql: str, limite: int | None = None, paginar: bool = True,
     parametros = _parametros_conexao()
 
     execucao = _registrar_execucao(id_execucao)
+    if execucao is not None:
+        execucao["parametros"] = parametros
     try:
         return _executar(texto, limite, paginar, parametros, tempo_limite_ms, execucao)
     finally:
@@ -541,7 +609,9 @@ def _executar(texto: str, limite: int, paginar: bool, parametros: dict[str, Any]
     sessao_aberta = False
     try:
         _fase(execucao, "no_banco", conexao)
-        if paginar and _leitura_simples(texto):
+        leitura = _leitura_simples(texto)
+        limite_direto = leitura and _limite_cabe_num_bloco(texto)
+        if paginar and leitura and not limite_direto:
             resposta = _abrir_sessao(texto, parametros, conexao, inicio, execucao)
             if resposta is not None:
                 sessao_aberta = bool(resposta["sessao"])
@@ -566,6 +636,10 @@ def _executar(texto: str, limite: int, paginar: bool, parametros: dict[str, Any]
         resposta["rows"] = [[_valor(v) for v in linha] for linha in linhas]
         resposta["row_count"] = len(linhas)
         resposta["columns"] = _colunas_resultado(conexao, descricao, parametros["dbname"], em_transacao=False)
+        if limite_direto and paginar:
+            resposta["limite_direto"] = True
+            resposta["total"] = len(linhas)
+            resposta["tem_limite"] = _sem_ordem_e_limite(texto) is not None
         return resposta
     finally:
         if not sessao_aberta:
@@ -671,23 +745,55 @@ def _palavras_nivel_zero(texto: str) -> list[tuple[str, int]]:
     return palavras
 
 
-def _sem_ordem_e_limite(texto: str) -> str | None:
-    """Consulta sem o ORDER BY/LIMIT/OFFSET/FETCH do fim. None = não termina em LIMIT/FETCH."""
+def _clausulas_finais(texto: str) -> list[tuple[str, int]]:
+    """ORDER/LIMIT/OFFSET/FETCH do fim da consulta (nível 0, depois do último SELECT/UNION...)."""
     palavras = _palavras_nivel_zero(texto)
     ultima = max((i for i, (p, _) in enumerate(palavras) if p in _INICIOS_CONSULTA), default=-1)
-    corte, tem_limite = None, False
+    clausulas = []
     for indice in range(ultima + 1, len(palavras)):
         palavra, posicao = palavras[indice]
         if indice > 0 and palavras[indice - 1][0] == "as":
             continue
         proxima = palavras[indice + 1][0] if indice + 1 < len(palavras) else ""
         if (palavra == "order" and proxima == "by") or palavra in ("limit", "offset", "fetch"):
-            if corte is None:
-                corte = posicao
-            tem_limite = tem_limite or palavra in ("limit", "fetch")
-    if corte is None or not tem_limite:
+            clausulas.append((palavra, posicao))
+    return clausulas
+
+
+def _sem_ordem_e_limite(texto: str) -> str | None:
+    """Consulta sem o ORDER BY/LIMIT/OFFSET/FETCH do fim. None = não termina em LIMIT/FETCH."""
+    clausulas = _clausulas_finais(texto)
+    if not any(palavra in ("limit", "fetch") for palavra, _ in clausulas):
         return None
-    return texto[:corte].rstrip() or None
+    return texto[:clausulas[0][1]].rstrip() or None
+
+
+_NUMERO_LIMIT = re.compile(r"limit\s+(\d+)", re.IGNORECASE)
+_NUMERO_FETCH = re.compile(r"fetch\s+(?:first|next)\s+(\d+\s+)?rows?\s+(?:only|with\s+ties)\b", re.IGNORECASE)
+_DEPOIS_DO_NUMERO = re.compile(r"(?:$|;|--|/\*|offset\b|fetch\b|for\b)", re.IGNORECASE)
+
+
+def _limite_final(texto: str) -> int | None:
+    """Número do LIMIT n / FETCH FIRST n ROWS do fim. None = sem limite fixo (LIMIT ALL, expressão...)."""
+    for palavra, posicao in _clausulas_finais(texto):
+        if palavra == "limit":
+            achado = _NUMERO_LIMIT.match(texto, posicao)
+            if achado and _DEPOIS_DO_NUMERO.match(texto[achado.end():].lstrip()):
+                return int(achado.group(1))
+            return None
+        if palavra == "fetch":
+            achado = _NUMERO_FETCH.match(texto, posicao)
+            if achado:
+                return int(achado.group(1)) if achado.group(1) else 1
+            return None
+    return None
+
+
+def _limite_cabe_num_bloco(texto: str) -> bool:
+    """Leitura que termina em LIMIT pequeno: roda direto, como o DBeaver (em cursor o PostgreSQL usa
+    outro plano e nunca usa workers paralelos, o que pode tornar um ORDER BY numa tabela enorme lento)."""
+    limite = _limite_final(texto)
+    return limite is not None and limite <= TAMANHO_BLOCO
 
 
 def contar_total(sql: str, id_execucao: str | None = None) -> dict[str, Any]:
@@ -704,6 +810,8 @@ def contar_total(sql: str, id_execucao: str | None = None) -> dict[str, Any]:
     consulta = f"SELECT count(*) FROM (\n{base}\n) AS total_sem_limite"
     inicio = time.time()
     execucao = _registrar_execucao(id_execucao)
+    if execucao is not None:
+        execucao["parametros"] = parametros
     try:
         _fase(execucao, "conectando")
         conexao = _conectar(parametros, tempo)
@@ -743,7 +851,11 @@ def _gerar_exportacao(exportacao: dict[str, Any], texto: str, parametros: dict[s
         conexao = _conectar(parametros, tempo_limite_ms)
         # Sempre só leitura: a exportação roda o SQL de novo e nunca pode alterar dados.
         conexao.set_session(autocommit=False, readonly=True)
-        cursor = conexao.cursor(name=f"exportacao_{uuid.uuid4().hex[:12]}")
+        # LIMIT pequeno roda direto, com o mesmo plano da tela (cabe na memória: até TAMANHO_BLOCO linhas).
+        if _limite_cabe_num_bloco(texto):
+            cursor = conexao.cursor()
+        else:
+            cursor = conexao.cursor(name=f"exportacao_{uuid.uuid4().hex[:12]}")
         try:
             cursor.execute(texto)
             primeiro_lote = cursor.fetchmany(LOTE_EXPORTACAO)
