@@ -16,8 +16,10 @@ from consulta import (
     ErroSql,
     arquivo_exportacao,
     buscar_bloco,
+    cancelar_execucao,
     cancelar_exportacao,
     concluir_download,
+    contar_total,
     executar_sql,
     fechar_sessao,
     fechar_todas_sessoes,
@@ -25,6 +27,7 @@ from consulta import (
     obter_autocomplete,
     obter_tipos_objetos,
     pre_visualizar_tabela,
+    situacao_execucao,
     situacao_exportacao,
 )
 from export_xlsx import gerar_xlsx
@@ -37,14 +40,33 @@ ENDERECO = "127.0.0.1"
 TAMANHO_MAX_CORPO = 1_000_000
 TAMANHO_MAX_EXPORTACAO = 15_000_000
 TAMANHO_MAX_NUVEM = 10_000
+# Consultadas a cada segundo pela página: só aparecem no terminal se derem erro.
+ROTAS_SILENCIOSAS = ("/api/query/situacao", "/api/export/situacao")
+ERROS_CONEXAO_CLIENTE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
 
 class ManipuladorConsulta(SimpleHTTPRequestHandler):
     def __init__(self, *argumentos, **parametros):
         super().__init__(*argumentos, directory=str(ESTATICOS), **parametros)
 
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except ERROS_CONEXAO_CLIENTE:
+            # A página desistiu da requisição (consulta cancelada, aba fechada): nada a responder.
+            pass
+
     def log_message(self, formato: str, *argumentos) -> None:
-        print(f"[consulta] {self.address_string()} {formato % argumentos}")
+        if getattr(self, "path", "").startswith(ROTAS_SILENCIOSAS) and len(argumentos) > 1 and str(argumentos[1]) == "200":
+            return
+        inicio = getattr(self, "_inicio_requisicao", None)
+        duracao = f" · {int((time.time() - inicio) * 1000)} ms" if inicio else ""
+        print(f"[consulta] {self.address_string()} {formato % argumentos}{duracao}", flush=True)
+
+    def _registrar_chegada(self, caminho: str, corpo: dict) -> None:
+        self._inicio_requisicao = time.time()
+        id_execucao = str(corpo.get("id") or "")[:64]
+        print(f"[consulta] {self.address_string()} recebida {caminho}" + (f" (id {id_execucao})" if id_execucao else ""), flush=True)
 
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
@@ -107,6 +129,9 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
                     invalidar_cache()
                 self._enviar_json({"ok": True, "schemas": listar_esquemas(forcar=forcar)})
                 return
+            if caminho == "/api/query/situacao":
+                self._enviar_json({"ok": True, "data": situacao_execucao(parametros_url.get("id", [""])[0])})
+                return
             if caminho == "/api/export/situacao":
                 token = parametros_url.get("token", [""])[0]
                 self._enviar_json({"ok": True, "data": situacao_exportacao(token)})
@@ -163,7 +188,11 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
 
     def _tratar_rota_consulta(self, caminho: str, corpo: dict) -> dict | None:
         if caminho == "/api/query":
-            return executar_sql(corpo.get("sql", ""), fechar_anterior=corpo.get("fechar"))
+            return executar_sql(corpo.get("sql", ""), fechar_anterior=corpo.get("fechar"), id_execucao=corpo.get("id"))
+        if caminho == "/api/query/cancelar":
+            return cancelar_execucao(corpo.get("id"))
+        if caminho == "/api/query/total":
+            return contar_total(corpo.get("sql", ""), corpo.get("id"))
         if caminho == "/api/query/bloco":
             return buscar_bloco(str(corpo.get("sessao") or ""), int(corpo.get("offset") or 0))
         if caminho == "/api/query/fechar":
@@ -242,11 +271,15 @@ class ManipuladorConsulta(SimpleHTTPRequestHandler):
             corpo = self._ler_corpo_json(TAMANHO_MAX_CORPO)
             if corpo is None:
                 return
+            if caminho in ("/api/query", "/api/query/total"):
+                self._registrar_chegada(caminho, corpo)
             dados = self._tratar_rota_consulta(caminho, corpo)
             if dados is None:
                 self._enviar_erro_json(404, "Rota não encontrada")
                 return
             self._enviar_json({"ok": True, "data": dados})
+        except ERROS_CONEXAO_CLIENTE:
+            return
         except json.JSONDecodeError:
             self._enviar_erro_json(400, "Corpo da requisição inválido (JSON malformado).")
         except (ValueError, ErroSql, RuntimeError) as excecao:

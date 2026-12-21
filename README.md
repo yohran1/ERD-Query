@@ -177,6 +177,22 @@ Troque `DUMP_ARQUIVO` no `.env` e rode `docker compose up -d consulta-banco`.
 - Uma consulta parada há mais de 5 minutos é encerrada no banco; ao rolar de novo, a barra pede para
   rodar outra vez. O mesmo acontece ao trocar de banco ou ligar/desligar a escrita.
 
+## 9. Acompanhar e cancelar uma consulta
+
+- Enquanto a consulta roda, a barra ao lado dos botões mostra em que ponto ela está, com os segundos:
+  **Enviando a consulta…** (ainda não chegou ao servidor), **Conectando ao banco…**, **Executando no
+  banco…** (o banco está processando; um `ORDER BY` em tabela enorme fica aqui) e **Recebendo o
+  resultado…**. O botão **Cancelar** interrompe a consulta no próprio banco (local ou nuvem).
+- Rodar outra consulta (botão ou Ctrl+Enter) enquanto uma ainda roda cancela a anterior no banco e
+  roda a nova; sair ou recarregar a página também cancela. Assim nenhuma consulta fica presa no banco
+  nem ocupa o navegador.
+- Consulta que termina em `LIMIT` (ou `FETCH FIRST`): abaixo da barra aparece **Total sem LIMIT**, a
+  quantidade de linhas que a consulta teria sem o `LIMIT`, contada em segundo plano (só leitura, até
+  30 s). Se passar disso, aparece **Total sem LIMIT não calculado** com o botão **Contar de novo**.
+- No terminal do `start-consulta`, cada consulta aparece como `recebida /api/query` assim que chega
+  e, ao terminar, com o tempo em ms. Uma consulta que ainda está rodando no banco já aparece como
+  recebida.
+
 ## Variáveis (`.env`)
 
 | Variável | Para quê |

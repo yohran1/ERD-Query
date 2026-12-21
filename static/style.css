@@ -830,6 +830,8 @@ li.CodeMirror-hint-active .hint-funcao { color: #e0e7ff; }
 }
 
 #sql-status {
+  flex: 0 0 auto;
+  max-width: 55%;
   font-size: 12px;
   color: var(--muted);
 }
@@ -951,6 +953,48 @@ body.redimensionando-coluna * {
 }
 #sql-status b { color: var(--text); }
 #sql-status .carregando-bloco { color: var(--accent); }
+
+#sql-status .executando {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#sql-status .executando::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+  animation: pulso-executando 1s ease-in-out infinite alternate;
+}
+
+@keyframes pulso-executando {
+  from { opacity: 1; }
+  to { opacity: 0.25; }
+}
+
+#sql-status .acao-situacao {
+  padding: 1px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  background: transparent;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+#sql-status .acao-situacao:hover { border-color: var(--accent); color: var(--accent); }
+
+#sql-status .total-sem-limite {
+  display: block;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
 
 #btn-xlsx.exportando {
   border-color: var(--accent);

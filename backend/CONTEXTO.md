@@ -27,7 +27,10 @@ o diretório atual precisa ser `backend/`.
 | GET | `/api/autocomplete` | `consulta.obter_autocomplete` + `catalog.listar_funcoes` + `consulta.obter_tipos_objetos` | `{ok, data, funcoes, tipos}` (`funcoes`: `[[esquema, nome, argumentos, retorno, tipo]]`, vazio se falhar; `tipos`: `{esquema: {nome: "v"|"m"}}`) |
 | GET | `/api/objeto?schema=esq&nome=obj` | `catalog.obter_objeto` | `{ok, data}` (`tipo`: `tabela`, `view` ou `view_materializada`; `columns`; `definicao`) |
 | GET | `/api/preview?tabela=esq.tab&limite=100` | `consulta.pre_visualizar_tabela` | `{ok, data}` (tabela ou view) |
-| POST | `/api/query` corpo `{sql, fechar?}` | `consulta.executar_sql` | `{ok, data}` (`columns`, `rows`, `truncated`, `paginado`, `sessao`, `offset`, `tem_mais`, `total`, `tamanho_bloco`...); `fechar` encerra a sessão anterior |
+| POST | `/api/query` corpo `{sql, fechar?, id?}` | `consulta.executar_sql` | `{ok, data}` (`columns`, `rows`, `truncated`, `paginado`, `sessao`, `offset`, `tem_mais`, `total`, `tem_limite`, `tamanho_bloco`...); `fechar` encerra a sessão anterior; `id` registra a execução |
+| GET | `/api/query/situacao?id=` | `consulta.situacao_execucao` | `{ok, data}` (`fase` conectando/no_banco/preparando/fora, `segundos`, `cancelado`); não aparece no terminal |
+| POST | `/api/query/cancelar` corpo `{id}` | `consulta.cancelar_execucao` | `{ok, data}`; cancela no PostgreSQL (também por `sendBeacon` ao sair da página) |
+| POST | `/api/query/total` corpo `{sql, id?}` | `consulta.contar_total` | `{ok, data}` (`total`, ou `motivo` sem_limite/tempo/cancelado/erro); `count(*)` sem o ORDER BY/LIMIT do fim, só leitura, até 30 s |
 | POST | `/api/query/bloco` corpo `{sessao, offset}` | `consulta.buscar_bloco` | `{ok, data}` (50 mil linhas a partir de `offset`, para frente ou para trás) |
 | POST | `/api/query/fechar` corpo `{sessao}` | `consulta.fechar_sessao` | `{ok, data}` (também por `sendBeacon` ao sair da página) |
 | POST | `/api/export/iniciar` corpo `{sql}` | `consulta.iniciar_exportacao` | `{ok, data: {token}}`; roda o SQL de novo, sempre só leitura |
@@ -41,6 +44,10 @@ o diretório atual precisa ser `backend/`.
   `_tratar_rota_consulta`), `TAMANHO_MAX_EXPORTACAO` (15 MB no `/api/export-xlsx`),
   `TAMANHO_MAX_NUVEM` (10 KB nas rotas `/api/nuvem/*` e `/api/escrita`, lidas por `_ler_corpo_json` e
   tratadas em `_tratar_rota_nuvem`). Trocar de banco ou de escrita chama `consulta.fechar_todas_sessoes`.
+- Terminal: `_registrar_chegada` imprime `recebida /api/query (id ...)` assim que a consulta chega e
+  `log_message` acrescenta o tempo em ms na linha final; `ROTAS_SILENCIOSAS` (situação da consulta e
+  da exportação, chamadas a cada 1 s) só aparecem com erro. `handle` ignora conexão abandonada pela
+  página (`ERROS_CONEXAO_CLIENTE`), sem traceback.
 
 ### `config.py`
 - `carregar_env()`: lê `../.env` a cada chamada, aplica `PADROES` e usa `POSTGRES_DB` se `BANCO_CONSULTA` vier vazio.
@@ -74,6 +81,14 @@ o diretório atual precisa ser `backend/`.
 - Sessões: `buscar_bloco(token, offset)` (`scroll` absoluto + 50 mil linhas), `fechar_sessao`,
   `fechar_todas_sessoes`; no máximo `MAX_SESSOES` (4), fecham após `SESSAO_OCIOSA_S` (300 s) parada
   (thread de limpeza a cada 30 s), para não segurar transação aberta no banco.
+- Execuções: `executar_sql(..., id_execucao)` registra em `_execucoes` a fase (`_fase`: conectando,
+  no_banco, preparando) e a conexão; `cancelar_execucao` marca e chama `conexao.cancel()`, repetindo por
+  até 5 s (`_insistir_cancelamento`); cancelamento que chega antes da consulta fica em
+  `_cancelamentos_antecipados` (2 min). Cancelada, vira `ExecucaoCancelada` ("Consulta cancelada pelo
+  usuário."). Com escrita no caminho direto, depois do `execute` não se diz mais cancelada.
+- Total sem LIMIT: `contar_total` usa `_palavras_nivel_zero` + `_sem_ordem_e_limite` (ORDER BY/LIMIT/
+  OFFSET/FETCH finais fora de parênteses, strings e comentários) e roda `SELECT count(*) FROM (...)`
+  numa conexão só leitura com `TEMPO_LIMITE_TOTAL_MS` (30 s).
 - Exportação completa: `iniciar_exportacao` (uma por vez, thread própria, conexão **só leitura**, cursor
   com lotes de `LOTE_EXPORTACAO` = 10 mil, arquivo em `%TEMP%` gravado por
   `export_xlsx.gerar_xlsx_streaming`), `situacao_exportacao`, `cancelar_exportacao`,

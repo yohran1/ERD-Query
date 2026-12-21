@@ -985,6 +985,140 @@
   let gradeAtual = null;
   let ultimoSql = "";
   let exportacaoAtual = null;
+  // Só uma consulta e uma contagem por vez: a nova cancela a anterior no banco e libera a conexão do navegador.
+  let execucaoAtual = null;
+  let contagemAtual = null;
+
+  const TEXTO_FASE = {
+    conectando: "Conectando ao banco…",
+    no_banco: "Executando no banco…",
+    preparando: "Recebendo o resultado…",
+  };
+
+  const novoIdExecucao = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+
+  function mostrarSituacaoExecucao(execucao) {
+    if (execucao !== execucaoAtual) return;
+    const segundos = Math.floor((Date.now() - execucao.inicio) / 1000);
+    const fase = TEXTO_FASE[execucao.fase] || (execucao.viuServidor ? "Recebendo o resultado…" : "Enviando a consulta…");
+    const texto = `${fase} · ${segundos} s`;
+    // Atualiza só o texto: recriar o botão a cada segundo poderia perder o clique em Cancelar.
+    if (execucao.elementoTexto && execucao.elementoTexto.isConnected) {
+      execucao.elementoTexto.textContent = texto;
+      return;
+    }
+    elementos.sqlSituacao.innerHTML =
+      `<span class="executando"></span> <button type="button" class="acao-situacao" data-acao="cancelar-consulta" title="Cancela a consulta no banco">Cancelar</button>`;
+    execucao.elementoTexto = elementos.sqlSituacao.querySelector(".executando");
+    execucao.elementoTexto.textContent = texto;
+  }
+
+  async function acompanharExecucao(execucao) {
+    if (execucao !== execucaoAtual) return;
+    mostrarSituacaoExecucao(execucao);
+    if (execucao.consultando) return;
+    execucao.consultando = true;
+    try {
+      const resposta = await fetch(`/api/query/situacao?id=${encodeURIComponent(execucao.id)}`);
+      const corpo = await resposta.json();
+      if (corpo.ok && corpo.data) {
+        if (corpo.data.fase !== "fora") {
+          execucao.fase = corpo.data.fase;
+          execucao.viuServidor = true;
+        } else if (execucao.viuServidor) {
+          execucao.fase = null;
+        }
+      }
+    } catch (erro) {
+      // Sem a fase do servidor o contador local continua; a consulta em si não depende disto.
+    } finally {
+      execucao.consultando = false;
+    }
+    mostrarSituacaoExecucao(execucao);
+  }
+
+  function finalizarExecucao(execucao) {
+    clearInterval(execucao.timer);
+    if (execucaoAtual === execucao) execucaoAtual = null;
+  }
+
+  function cancelarExecucaoAtual() {
+    const atual = execucaoAtual;
+    if (!atual) return false;
+    finalizarExecucao(atual);
+    atual.controle.abort();
+    enviarJson("/api/query/cancelar", { id: atual.id }).catch(() => {});
+    fecharSessaoServidor(atual.sessaoAnterior);
+    return true;
+  }
+
+  function cancelarContagem() {
+    const atual = contagemAtual;
+    if (!atual) return;
+    contagemAtual = null;
+    atual.controle.abort();
+    enviarJson("/api/query/cancelar", { id: atual.id }).catch(() => {});
+  }
+
+  function cancelarConsultaPeloUsuario() {
+    if (!cancelarExecucaoAtual()) return;
+    ultimoResultado = null;
+    elementos.btnCsv.disabled = true;
+    habilitarExcel(false);
+    elementos.sqlSituacao.textContent = "Consulta cancelada.";
+    elementos.sqlResultado.innerHTML = '<p class="muted">Consulta cancelada no banco. Rode de novo quando quiser.</p>';
+  }
+
+  async function iniciarContagem(grade, sql) {
+    cancelarContagem();
+    if (!grade || grade !== gradeAtual || !sql) return;
+    const contagem = { id: novoIdExecucao(), controle: new AbortController() };
+    contagemAtual = contagem;
+    grade.totalSemLimite = { estado: "calculando" };
+    atualizarSituacaoGrade(grade);
+    try {
+      const resposta = await fetch("/api/query/total", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sql, id: contagem.id }),
+        signal: contagem.controle.signal,
+      });
+      const corpo = await resposta.json().catch(() => ({}));
+      if (contagem !== contagemAtual) return;
+      if (!resposta.ok || corpo.ok === false) throw new Error(corpo.error || `HTTP ${resposta.status}`);
+      const d = corpo.data || {};
+      if (d.total !== null && d.total !== undefined) grade.totalSemLimite = { estado: "pronto", total: d.total };
+      else if (d.motivo === "sem_limite") grade.totalSemLimite = null;
+      else grade.totalSemLimite = { estado: "falhou", motivo: d.motivo, erro: d.erro, limiteMs: d.limite_ms };
+    } catch (erro) {
+      if (contagem !== contagemAtual) return;
+      grade.totalSemLimite = { estado: "falhou", motivo: "erro", erro: String(erro.message || erro) };
+    } finally {
+      if (contagem === contagemAtual) {
+        contagemAtual = null;
+        atualizarSituacaoGrade(grade);
+      }
+    }
+  }
+
+  function textoTotalSemLimite(grade) {
+    const t = grade.totalSemLimite;
+    if (!t) return "";
+    let html;
+    if (t.estado === "calculando") {
+      html = `<span class="carregando-bloco">Total sem LIMIT: calculando…</span>`;
+    } else if (t.estado === "pronto") {
+      html = `Total sem LIMIT: <b>${formatarNumero(t.total)}</b> ${t.total === 1 ? "linha" : "linhas"}`;
+    } else {
+      const porque = t.motivo === "tempo"
+        ? `passou de ${Math.round((t.limiteMs || 30000) / 1000)} s`
+        : t.motivo === "cancelado" ? "cancelado" : "o banco recusou a contagem";
+      const dica = t.erro ? ` title="${escaparHtml(t.erro)}"` : "";
+      html = `<span${dica}>Total sem LIMIT não calculado (${porque})</span> ` +
+        `<button type="button" class="acao-situacao" data-acao="contar-total">Contar de novo</button>`;
+    }
+    return `<span class="total-sem-limite">${html}</span>`;
+  }
 
   // Durante uma exportação o botão Excel continua clicável (serve para cancelar).
   function habilitarExcel(habilitar) {
@@ -1100,7 +1234,7 @@
     }
     if (grade.carregando) texto += ` · <span class="carregando-bloco">carregando ${formatarNumero(grade.tamanhoBloco)} linhas…</span>`;
     if (grade.erro) texto += ` · <span class="warn">${escaparHtml(grade.erro)}</span>`;
-    elementos.sqlSituacao.innerHTML = texto;
+    elementos.sqlSituacao.innerHTML = texto + textoTotalSemLimite(grade);
   }
 
   function verificarBordas(grade) {
@@ -1203,6 +1337,8 @@
       tamanhoBloco: dados.tamanho_bloco || TAMANHO_BLOCO_PADRAO,
       carregando: false,
       erro: null,
+      sql: ultimoSql,
+      totalSemLimite: null,
       alturaLinha: 0,
       inicio: -1,
       fim: -1,
@@ -1356,26 +1492,56 @@
     sql = sql.trim();
     if (!sql) return;
     if (editor.state.completionActive) editor.state.completionActive.close();
-    elementos.btnExecutar.disabled = true;
-    elementos.sqlSituacao.textContent = "Executando…";
+    cancelarExecucaoAtual();
+    cancelarContagem();
+    const execucao = {
+      id: novoIdExecucao(),
+      controle: new AbortController(),
+      inicio: Date.now(),
+      fase: null,
+      viuServidor: false,
+      consultando: false,
+      elementoTexto: null,
+      sessaoAnterior: encerrarGrade(),
+      timer: null,
+    };
+    execucaoAtual = execucao;
+    mostrarSituacaoExecucao(execucao);
+    execucao.timer = setInterval(() => acompanharExecucao(execucao), 1000);
     try {
-      const anterior = encerrarGrade();
       const resposta = await fetch("/api/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sql, fechar: anterior }),
+        body: JSON.stringify({ sql, fechar: execucao.sessaoAnterior, id: execucao.id }),
+        signal: execucao.controle.signal,
       });
-      const corpoJson = await resposta.json();
+      const corpoJson = await resposta.json().catch(() => ({}));
+      // Resposta de uma consulta que já foi substituída ou cancelada: não mexe na tela.
+      if (execucao !== execucaoAtual) {
+        if (corpoJson.data && corpoJson.data.sessao) fecharSessaoServidor(corpoJson.data.sessao);
+        return;
+      }
       if (!resposta.ok || corpoJson.ok === false) throw new Error(corpoJson.error || `HTTP ${resposta.status}`);
+      finalizarExecucao(execucao);
       renderizarResultado(corpoJson.data, sql);
+      if (corpoJson.data.tem_limite && gradeAtual) iniciarContagem(gradeAtual, sql);
     } catch (erro) {
+      if (execucao !== execucaoAtual) return;
+      finalizarExecucao(execucao);
       renderizarErro(String(erro.message || erro));
-    } finally {
-      elementos.btnExecutar.disabled = false;
     }
   }
 
+  elementos.sqlSituacao.addEventListener("click", (evento) => {
+    const alvo = evento.target.closest("[data-acao]");
+    if (!alvo) return;
+    if (alvo.dataset.acao === "cancelar-consulta") cancelarConsultaPeloUsuario();
+    else if (alvo.dataset.acao === "contar-total" && gradeAtual) iniciarContagem(gradeAtual, gradeAtual.sql);
+  });
+
   async function visualizarTabela(idTabela) {
+    cancelarExecucaoAtual();
+    cancelarContagem();
     mostrarAba("sql");
     elementos.sqlSituacao.textContent = "Carregando…";
     try {
@@ -1524,6 +1690,9 @@
     if (!navigator.sendBeacon) return;
     const sessao = sessaoAtual();
     if (sessao) navigator.sendBeacon("/api/query/fechar", JSON.stringify({ sessao }));
+    for (const andamento of [execucaoAtual, contagemAtual]) {
+      if (andamento) navigator.sendBeacon("/api/query/cancelar", JSON.stringify({ id: andamento.id }));
+    }
     const atual = exportacaoAtual;
     if (atual && atual.token && !atual.baixando) {
       navigator.sendBeacon("/api/export/cancelar", JSON.stringify({ token: atual.token }));
@@ -2262,6 +2431,8 @@
     if (grafo) grafo.elements().remove();
     listaEsquemas = [];
     elementos.listaEsquemas.innerHTML = "";
+    cancelarExecucaoAtual();
+    cancelarContagem();
     encerrarGrade();
     ultimoResultado = null;
     habilitarExcel(false);
