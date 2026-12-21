@@ -33,7 +33,8 @@ Constantes e estado: `elementos` (referências do DOM), `grafo` (Cytoscape), `ul
 | Detalhe | `mostrarDetalhe`, `definirDetalheRecolhido`, `visualizarTabela` (Ver dados); views: `mostrarDetalheObjeto` (tipo, nota, colunas, Definição SQL), `usarNaConsulta` (escreve `SELECT * FROM esq.nome LIMIT 100;` no editor sem apagar o que já existe), `citarIdentificador` | `/api/preview`, `/api/objeto` |
 | Busca (lupa) | `agendarSugestoesTabela` (espera 80 ms), `atualizarSugestoesTabela`/`montarSugestoes` (sem limite: esquemas; com 2+ letras, tabelas/views de todos os esquemas; `esquema.` lista tudo do esquema), `desenharMaisSugestoes` (lotes de 100 ao rolar ou com as setas), `tipoObjeto` (rótulo tabela / view / view mat.), `abrirTabelaPesquisada`, `obterDetalheTabela` | `/api/autocomplete`, `/api/schema` |
 | Autocomplete | `carregarAutocomplete`, `sugestaoSql`, `tabelasNaConsulta`, `acharTabela`, `itemSugestao`; funções: `indexarFuncoes`, `funcoesComoItens`, `itemFuncao`, `FUNCOES_COMUNS` (descrição em português, aparecem primeiro) | `/api/autocomplete` (`data` e `funcoes`) |
-| Consulta SQL | `executarConsulta` (manda `fechar` com a sessão anterior), `consultaNoCursor`/`separarConsultas` (Ctrl+Enter roda só a consulta do cursor), `destacarTrecho`, `renderizarResultado`, `renderizarErro`, `celulaCabecalho`, `formatarCelula` | `/api/query` |
+| Consulta SQL | `executarConsulta` (manda `fechar` com a sessão anterior e um `id`; cancela a execução anterior), `consultaNoCursor`/`separarConsultas` (Ctrl+Enter roda só a consulta do cursor), `destacarTrecho`, `renderizarResultado`, `renderizarErro`, `celulaCabecalho`, `formatarCelula` | `/api/query` |
+| Execução em andamento | `execucaoAtual`, `novoIdExecucao`, `mostrarSituacaoExecucao` (fase + segundos, botão Cancelar), `acompanharExecucao` (a cada 1 s), `finalizarExecucao`, `cancelarExecucaoAtual`, `cancelarConsultaPeloUsuario`; total sem LIMIT: `contagemAtual`, `iniciarContagem`, `cancelarContagem`, `textoTotalSemLimite` (Contar de novo) | `/api/query/situacao`, `/api/query/cancelar`, `/api/query/total` |
 | Grade em blocos | `desenharVisiveis`, `montarLinhasHtml`, `linhaEspaco`, `agendarDesenho`, `verificarBordas`, `carregarBloco` (frente/trás), `atualizarSituacaoGrade`, `encerrarGrade`, `fecharSessaoServidor`, `invalidarSessaoGrade`, `sessaoAtual` | `/api/query/bloco`, `/api/query/fechar` |
 | Colunas | `ativarRedimensionamento` (devolve `definirLargura`), `larguraNatural` (arrastar a alça `.redimensionador`; duplo clique ajusta), `larguraColunaNumero`/`ajustarColunaNumero` (coluna `#` pelo número de dígitos) | — |
 | Exportar | `paraCsv` (Copiar CSV: linhas carregadas na tela); Excel: `exportarExcelCompleto` (resultado em blocos: gera no servidor e baixa pelo navegador), `exportarExcelDaTela` (resultado sem sessão), `cancelarExportacao`, `baixarArquivo`, `restaurarBotaoExcel`, `habilitarExcel` | `/api/export/iniciar`, `/api/export/situacao`, `/api/export/baixar`, `/api/export/cancelar`, `/api/export-xlsx` |
@@ -57,6 +58,14 @@ Grade de resultado (`renderizarResultado` e `gradeAtual`):
 7. A sessão é fechada ao rodar outra consulta, ao trocar de banco e ao sair da página
    (`navigator.sendBeacon` no `pagehide`); trocar o modo de escrita a invalida (aviso na barra).
 
+Execução: uma consulta por vez. Rodar outra (botão ou Ctrl+Enter), Ver dados, trocar de banco ou sair
+da página aborta o `fetch` (`AbortController`) e cancela no banco; resposta de execução substituída é
+ignorada. Enquanto roda, a barra mostra "Enviando a consulta…" (ainda não chegou ao servidor),
+"Conectando ao banco…", "Executando no banco…" ou "Recebendo o resultado…" com os segundos e o botão
+Cancelar (só o texto é atualizado, para não perder o clique). Se o resultado termina em LIMIT/FETCH
+(`tem_limite`), a linha `.total-sem-limite` mostra "Total sem LIMIT: calculando…" e depois o número,
+ou "não calculado" com o botão Contar de novo.
+
 Excel do resultado em blocos: `/api/export/iniciar` com o SQL; a tela consulta `/api/export/situacao`
 a cada 1 s (texto do botão com as linhas gravadas; clicar de novo cancela) e, pronto, baixa por um
 link `<a download>` para `/api/export/baixar` (o navegador grava direto em disco: Chrome, Edge e
@@ -65,7 +74,8 @@ Firefox).
 Chaves JSON lidas do backend (contrato, **não traduzir**): `ok`, `error`, `meta`, `schemas`, `data`,
 `columns`, `rows`, `row_count`, `truncated`, `limit`, `elapsed_ms`, `status`, `rowcount`, `name`,
 `type`, `table`, `source`, `pk`, `fk`, `nullable`, `paginado`, `sessao`, `offset`, `tem_mais`, `total`,
-`tamanho_bloco`, `token`, `estado`, `fase`, `linhas`, `erro`, `nome`, entre outras.
+`tamanho_bloco`, `tem_limite`, `token`, `estado`, `fase`, `linhas`, `erro`, `nome`, `id`, `segundos`,
+`cancelado`, `motivo`, `limite_ms`, entre outras.
 
 ## `style.css`
 - Tema escuro com variáveis em `:root` (`--accent`, `--pk`, `--fk`, `--panel-border`...).
@@ -74,7 +84,9 @@ Chaves JSON lidas do backend (contrato, **não traduzir**): `ok`, `error`, `meta
   reticências), células com reticências; `tr.par` (zebra), `tr.espaco` (espaçadores da grade virtual);
   `#sql-result` com `overflow-anchor: none` (sem isso a rolagem pula no Chrome/Edge);
   `.grade-fixa` e `.redimensionador` para o ajuste de largura; `body.redimensionando-coluna` bloqueia
-  seleção de texto durante o arraste; `#btn-xlsx.exportando` e `.carregando-bloco`.
+  seleção de texto durante o arraste; `#btn-xlsx.exportando` e `.carregando-bloco`; na barra de
+  situação, `.executando` (ponto pulsando), `.acao-situacao` (Cancelar, Contar de novo) e
+  `.total-sem-limite`.
 - Consulta Nuvem: `.selo-conexao(.nuvem)`, `.nuvem-ativa` (borda nos botões com a nuvem em uso),
   `.painel-conexoes`, `.conexao-item(.em-uso)`, `.conexao-adicionar`, `.aviso-conexao`,
   `.modal-fundo`, `.modal-nuvem`, `.modal-linha`, `.nuvem-status(.ok|.erro)`, `#btn-escrita.escrita-ativa`.
@@ -84,6 +96,7 @@ Chaves JSON lidas do backend (contrato, **não traduzir**): `ok`, `error`, `meta
 ## Validação
 `node --check static/app.js`; abrir a página, F12 sem erros, testar Diagrama, Consulta SQL, ajuste de
 colunas, rolagem de um resultado com mais de 100 mil linhas até o fim e de volta ao topo (número da
-linha batendo com os dados, coluna `#` sem cortar), Ver dados, CSV, Excel completo (e cancelar), a lupa
+linha batendo com os dados, coluna `#` sem cortar), uma consulta lenta (`SELECT pg_sleep(20)`) com
+Cancelar e com Ctrl+Enter repetido (só a última roda), o total sem LIMIT, Ver dados, CSV, Excel completo (e cancelar), a lupa
 (rolar e setas além de 100 itens), as pastas de um esquema e o painel de conexões. Testar também no
 Firefox e no Edge.

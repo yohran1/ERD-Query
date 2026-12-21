@@ -42,6 +42,10 @@ Só depois disso, abra o código. Se a mudança atravessa pastas (ex.: nova rota
   token); a tela guarda no máximo 2 blocos e desenha só as linhas visíveis. Não voltar a carregar o
   resultado inteiro no navegador. A exportação completa roda o SQL de novo **sempre em só leitura** e
   grava em disco (`gerar_xlsx_streaming`); nunca reexecutar comandos que alteram dados.
+- **Execução**: uma consulta por vez na página; toda execução nova (botão, Ctrl+Enter, Ver dados,
+  troca de banco, saída da página) cancela a anterior no banco (`/api/query/cancelar`). Não deixar
+  caminho que dispare `/api/query` sem passar por `executarConsulta`/`cancelarExecucaoAtual`. A
+  contagem do total sem LIMIT é sempre só leitura e com teto de 30 s.
 - **Espelhamento com o ERD local**: `static/app.js`, `static/style.css`, `backend/erros_pg.py`,
   `backend/export_xlsx.py` e `backend/nuvem.py` são mantidos **idênticos** a uma cópia do ERD local do desenvolvedor
   (`static/index.html` difere só se o título mudar). O trecho de `backend/consulta.py` abaixo da linha

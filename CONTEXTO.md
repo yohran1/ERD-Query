@@ -12,6 +12,7 @@ navegador (static/)  --HTTP-->  backend/server.py (127.0.0.1:WEB_PORTA, padrão 
                                    |-- Consulta Nuvem (opcional): psycopg2 -> PostgreSQL externo salvo no nuvem.json
                                    |     (catálogo read only; a tela inteira troca para ele)
                                    |-- resultados em blocos de 50 mil (cursor no banco, sem teto total)
+                                   |-- uma consulta por vez: fase ao vivo, Cancelar no banco, total sem LIMIT
                                    |-- Exportar Excel: openpyxl (todas as linhas, gravadas em disco)
 container Docker <CONTAINER> (postgres:17, docker-compose.yml)
    |-- na 1ª subida restaura dump/<DUMP_ARQUIVO> via docker/initdb/01-restaurar-dump.sh

@@ -225,6 +225,95 @@ _trava_sessoes = threading.Lock()
 _trava_exportacoes = threading.Lock()
 _limpeza_iniciada = False
 
+# Execuções em andamento, pelo id que a página manda: permite mostrar a fase e cancelar no banco.
+_execucoes: dict[str, dict[str, Any]] = {}
+_cancelamentos_antecipados: dict[str, float] = {}
+_trava_execucoes = threading.Lock()
+_ID_EXECUCAO = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+MENSAGEM_CANCELADA = "Consulta cancelada pelo usuário."
+TEMPO_LIMITE_TOTAL_MS = 30_000
+
+
+class ExecucaoCancelada(ErroSql):
+    """A página cancelou a execução antes de terminar."""
+
+
+def _registrar_execucao(id_execucao: str | None) -> dict[str, Any] | None:
+    id_execucao = str(id_execucao or "")
+    if not _ID_EXECUCAO.match(id_execucao):
+        return None
+    execucao = {"fase": "conectando", "inicio": time.time(), "conexao": None, "cancelado": False}
+    with _trava_execucoes:
+        agora = time.time()
+        for chave in [c for c, quando in _cancelamentos_antecipados.items() if agora - quando > 120]:
+            del _cancelamentos_antecipados[chave]
+        # O cancelamento pode chegar antes da própria consulta (a página desistiu logo).
+        if _cancelamentos_antecipados.pop(id_execucao, None) is not None:
+            execucao["cancelado"] = True
+        _execucoes[id_execucao] = execucao
+    return execucao
+
+
+def _remover_execucao(id_execucao: str | None, execucao: dict[str, Any] | None) -> None:
+    if execucao is None:
+        return
+    with _trava_execucoes:
+        if _execucoes.get(str(id_execucao)) is execucao:
+            del _execucoes[str(id_execucao)]
+
+
+def _fase(execucao: dict[str, Any] | None, fase: str, conexao=None, verificar: bool = True) -> None:
+    if execucao is None:
+        return
+    if conexao is not None:
+        execucao["conexao"] = conexao
+    if verificar and execucao["cancelado"]:
+        raise ExecucaoCancelada(MENSAGEM_CANCELADA)
+    execucao["fase"] = fase
+
+
+def _insistir_cancelamento(id_execucao: str, execucao: dict[str, Any]) -> None:
+    # Um cancel que chega ao banco antes do comando começar é ignorado por ele: repete por alguns segundos.
+    for _ in range(10):
+        with _trava_execucoes:
+            if _execucoes.get(id_execucao) is not execucao:
+                return
+        conexao = execucao["conexao"]
+        if conexao is not None and not conexao.closed and execucao["fase"] in ("no_banco", "preparando"):
+            try:
+                conexao.cancel()
+            except Exception:  # noqa: BLE001 — conexão caindo: a execução termina sozinha
+                pass
+        time.sleep(0.5)
+
+
+def cancelar_execucao(id_execucao: str | None) -> dict[str, Any]:
+    id_execucao = str(id_execucao or "")
+    if not _ID_EXECUCAO.match(id_execucao):
+        raise ValueError("Execução inválida.")
+    with _trava_execucoes:
+        execucao = _execucoes.get(id_execucao)
+        if execucao is None:
+            if len(_cancelamentos_antecipados) < 500:
+                _cancelamentos_antecipados[id_execucao] = time.time()
+            return {"cancelada": True}
+        execucao["cancelado"] = True
+    threading.Thread(target=_insistir_cancelamento, args=(id_execucao, execucao),
+                     name="cancelar-consulta", daemon=True).start()
+    return {"cancelada": True}
+
+
+def situacao_execucao(id_execucao: str | None) -> dict[str, Any]:
+    with _trava_execucoes:
+        execucao = _execucoes.get(str(id_execucao or ""))
+        if execucao is None:
+            return {"fase": "fora", "segundos": None, "cancelado": False}
+        return {
+            "fase": execucao["fase"],
+            "segundos": round(time.time() - execucao["inicio"], 1),
+            "cancelado": execucao["cancelado"],
+        }
+
 
 def _conectar(parametros: dict[str, Any], tempo_limite_ms: int):
     import psycopg2
@@ -275,6 +364,7 @@ def _resposta_base(parametros: dict[str, Any], inicio: float) -> dict[str, Any]:
         "offset": 0,
         "tem_mais": False,
         "total": None,
+        "tem_limite": False,
         "tamanho_bloco": TAMANHO_BLOCO,
     }
 
@@ -374,7 +464,8 @@ def _registrar_sessao(sessao: dict[str, Any]) -> str:
     return token
 
 
-def _abrir_sessao(texto: str, parametros: dict[str, Any], conexao, inicio: float) -> dict[str, Any] | None:
+def _abrir_sessao(texto: str, parametros: dict[str, Any], conexao, inicio: float,
+                  execucao: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Abre um cursor com rolagem e lê o primeiro bloco. None = não é leitura simples (usar o caminho direto)."""
     import psycopg2
 
@@ -392,6 +483,7 @@ def _abrir_sessao(texto: str, parametros: dict[str, Any], conexao, inicio: float
     except psycopg2.Error as excecao:
         conexao.rollback()
         raise ErroSql(formatar_erro_pg(excecao, texto)) from excecao
+    _fase(execucao, "preparando")
     descricao = cursor.description
     resposta = _resposta_base(parametros, inicio)
     tem_mais = len(linhas) > TAMANHO_BLOCO
@@ -402,8 +494,10 @@ def _abrir_sessao(texto: str, parametros: dict[str, Any], conexao, inicio: float
         "row_count": len(linhas),
         "tem_mais": tem_mais,
         "total": None if tem_mais else len(linhas),
+        "tem_limite": _sem_ordem_e_limite(texto) is not None,
         "columns": _colunas_resultado(conexao, descricao, parametros["dbname"], em_transacao=True) if descricao else [],
     })
+    _fase(execucao, "preparando")
     if not tem_mais:
         _encerrar_conexao(conexao, escrita)
         return resposta
@@ -421,9 +515,7 @@ def _abrir_sessao(texto: str, parametros: dict[str, Any], conexao, inicio: float
 
 
 def executar_sql(sql: str, limite: int | None = None, paginar: bool = True,
-                 fechar_anterior: str | None = None) -> dict[str, Any]:
-    import psycopg2
-
+                 fechar_anterior: str | None = None, id_execucao: str | None = None) -> dict[str, Any]:
     fechar_sessao(fechar_anterior)
     texto = (sql or "").strip()
     if not texto:
@@ -432,21 +524,37 @@ def executar_sql(sql: str, limite: int | None = None, paginar: bool = True,
     limite = max(1, min(int(limite or TAMANHO_BLOCO), TAMANHO_BLOCO))
     parametros = _parametros_conexao()
 
+    execucao = _registrar_execucao(id_execucao)
+    try:
+        return _executar(texto, limite, paginar, parametros, tempo_limite_ms, execucao)
+    finally:
+        _remover_execucao(id_execucao, execucao)
+
+
+def _executar(texto: str, limite: int, paginar: bool, parametros: dict[str, Any], tempo_limite_ms: int,
+              execucao: dict[str, Any] | None) -> dict[str, Any]:
+    import psycopg2
+
     inicio = time.time()
+    _fase(execucao, "conectando")
     conexao = _conectar(parametros, tempo_limite_ms)
     sessao_aberta = False
     try:
+        _fase(execucao, "no_banco", conexao)
         if paginar and _leitura_simples(texto):
-            resposta = _abrir_sessao(texto, parametros, conexao, inicio)
+            resposta = _abrir_sessao(texto, parametros, conexao, inicio, execucao)
             if resposta is not None:
                 sessao_aberta = bool(resposta["sessao"])
                 return resposta
+            _fase(execucao, "no_banco")
         conexao.set_session(autocommit=True, readonly=not nuvem.escrita_ativa())
         with conexao.cursor() as cursor:
             try:
                 cursor.execute(texto)
             except psycopg2.Error as excecao:
                 raise ErroSql(formatar_erro_pg(excecao, texto)) from excecao
+            # Com escrita o comando já foi efetivado: não dá mais para dizer que foi cancelado.
+            _fase(execucao, "preparando", verificar=False)
             resposta = _resposta_base(parametros, inicio)
             resposta.update({"status": cursor.statusmessage, "rowcount": cursor.rowcount, "limit": limite})
             if cursor.description is None:
@@ -501,6 +609,123 @@ def buscar_bloco(token: str, offset: int) -> dict[str, Any]:
         "tem_mais": tem_mais,
         "total": sessao["total"],
     }
+
+
+_PALAVRA = re.compile(r"[^\W\d][\w$]*")
+_INICIOS_CONSULTA = {"select", "union", "intersect", "except", "values", "table"}
+
+
+def _palavras_nivel_zero(texto: str) -> list[tuple[str, int]]:
+    """Palavras fora de parênteses, strings, $tag$...$tag$ e comentários, com a posição no texto."""
+    palavras: list[tuple[str, int]] = []
+    i, n, nivel = 0, len(texto), 0
+    while i < n:
+        c = texto[i]
+        if texto.startswith("--", i):
+            fim = texto.find("\n", i)
+            i = n if fim < 0 else fim
+            continue
+        if texto.startswith("/*", i):
+            profundidade, i = 1, i + 2
+            while i < n and profundidade:
+                if texto.startswith("/*", i):
+                    profundidade, i = profundidade + 1, i + 2
+                elif texto.startswith("*/", i):
+                    profundidade, i = profundidade - 1, i + 2
+                else:
+                    i += 1
+            continue
+        if c in "'\"":
+            com_escape = c == "'" and i > 0 and texto[i - 1] in "eE" and (i < 2 or not (texto[i - 2].isalnum() or texto[i - 2] in "_$"))
+            i += 1
+            while i < n:
+                if com_escape and texto[i] == "\\":
+                    i += 2
+                    continue
+                if texto[i] == c:
+                    if i + 1 < n and texto[i + 1] == c:
+                        i += 2
+                        continue
+                    break
+                i += 1
+            i += 1
+            continue
+        if c == "$":
+            marca = _MARCA_DOLAR.match(texto, i)
+            if marca:
+                fim = texto.find(marca.group(0), marca.end())
+                i = n if fim < 0 else fim + len(marca.group(0))
+                continue
+        if c == "(":
+            nivel += 1
+        elif c == ")":
+            nivel = max(0, nivel - 1)
+        else:
+            palavra = _PALAVRA.match(texto, i)
+            if palavra:
+                if nivel == 0:
+                    palavras.append((palavra.group(0).lower(), i))
+                i = palavra.end()
+                continue
+        i += 1
+    return palavras
+
+
+def _sem_ordem_e_limite(texto: str) -> str | None:
+    """Consulta sem o ORDER BY/LIMIT/OFFSET/FETCH do fim. None = não termina em LIMIT/FETCH."""
+    palavras = _palavras_nivel_zero(texto)
+    ultima = max((i for i, (p, _) in enumerate(palavras) if p in _INICIOS_CONSULTA), default=-1)
+    corte, tem_limite = None, False
+    for indice in range(ultima + 1, len(palavras)):
+        palavra, posicao = palavras[indice]
+        if indice > 0 and palavras[indice - 1][0] == "as":
+            continue
+        proxima = palavras[indice + 1][0] if indice + 1 < len(palavras) else ""
+        if (palavra == "order" and proxima == "by") or palavra in ("limit", "offset", "fetch"):
+            if corte is None:
+                corte = posicao
+            tem_limite = tem_limite or palavra in ("limit", "fetch")
+    if corte is None or not tem_limite:
+        return None
+    return texto[:corte].rstrip() or None
+
+
+def contar_total(sql: str, id_execucao: str | None = None) -> dict[str, Any]:
+    """Conta as linhas da consulta sem o LIMIT do fim, só leitura e com teto de tempo."""
+    import psycopg2
+
+    texto = (sql or "").strip()
+    base = _sem_ordem_e_limite(texto) if _leitura_simples(texto) else None
+    if base is None:
+        return {"total": None, "motivo": "sem_limite"}
+    _, tempo_limite_ms = _limites()
+    tempo = TEMPO_LIMITE_TOTAL_MS if tempo_limite_ms <= 0 else min(tempo_limite_ms, TEMPO_LIMITE_TOTAL_MS)
+    parametros = _parametros_conexao()
+    consulta = f"SELECT count(*) FROM (\n{base}\n) AS total_sem_limite"
+    inicio = time.time()
+    execucao = _registrar_execucao(id_execucao)
+    try:
+        _fase(execucao, "conectando")
+        conexao = _conectar(parametros, tempo)
+        try:
+            _fase(execucao, "no_banco", conexao)
+            conexao.set_session(autocommit=True, readonly=True)
+            with conexao.cursor() as cursor:
+                cursor.execute(consulta)
+                total = cursor.fetchone()[0]
+        finally:
+            _encerrar_conexao(conexao, False)
+    except ExecucaoCancelada:
+        return {"total": None, "motivo": "cancelado"}
+    except psycopg2.Error as excecao:
+        if execucao is not None and execucao["cancelado"]:
+            return {"total": None, "motivo": "cancelado"}
+        if getattr(excecao, "pgcode", None) == "57014":
+            return {"total": None, "motivo": "tempo", "limite_ms": tempo}
+        return {"total": None, "motivo": "erro", "erro": formatar_erro_pg(excecao, consulta)}
+    finally:
+        _remover_execucao(id_execucao, execucao)
+    return {"total": int(total), "motivo": None, "elapsed_ms": int((time.time() - inicio) * 1000)}
 
 
 def _apagar_arquivo(caminho: Path) -> None:
