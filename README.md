@@ -195,6 +195,11 @@ Troque `DUMP_ARQUIVO` no `.env` e rode `docker compose up -d consulta-banco`.
 - Consulta que termina em `LIMIT` (ou `FETCH FIRST`): abaixo da barra aparece **Total sem LIMIT**, a
   quantidade de linhas que a consulta teria sem o `LIMIT`, contada em segundo plano (só leitura, até
   30 s). Se passar disso, aparece **Total sem LIMIT não calculado** com o botão **Contar de novo**.
+- **Anotação** (botão ao lado de ESQUEMAS): painel de texto simples para deixar comandos à vista
+  enquanto consulta ("colinha"). Ajuste a altura e a largura pelo canto inferior direito e arraste
+  pela barra do painel. Minimizar guarda o texto e o botão reabre a mesma anotação; **Atualizar** não
+  apaga. Só existe uma anotação (use Excluir para começar outra). O texto fica só na aba: recarregar a
+  página (F5) apaga.
 - No terminal do `start-consulta`, cada consulta aparece como `recebida /api/query` assim que chega
   e, ao terminar, com o tempo em ms. Uma consulta que ainda está rodando no banco já aparece como
   recebida.
