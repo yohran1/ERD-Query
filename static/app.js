@@ -2500,6 +2500,120 @@
   elementos.modalNuvem.addEventListener("mousedown", (e) => {
     if (e.target === elementos.modalNuvem) fecharModalNuvem();
   });
+  // Anotação: uma só, texto simples guardado apenas no textarea (memória da página).
+  // Atualizar não recarrega a página, então mantém o texto; F5 apaga de propósito (nada em storage).
+  const anotacao = {
+    botao: document.getElementById("btn-anotacao"),
+    painel: document.getElementById("painel-anotacao"),
+    barra: document.querySelector("#painel-anotacao .anotacao-barra"),
+    texto: document.getElementById("texto-anotacao"),
+    btnMinimizar: document.getElementById("btn-anotacao-minimizar"),
+    btnExcluir: document.getElementById("btn-anotacao-excluir"),
+    posicionada: false,
+    arraste: null,
+  };
+  const MARGEM_ANOTACAO = 120;
+
+  function atualizarBotaoAnotacao() {
+    const aberta = !anotacao.painel.hidden;
+    const temTexto = anotacao.texto.value.length > 0;
+    anotacao.botao.setAttribute("aria-expanded", aberta ? "true" : "false");
+    anotacao.botao.classList.toggle("com-texto", temTexto && !aberta);
+    anotacao.botao.title = aberta
+      ? "Minimizar a anotação (o texto continua guardado)"
+      : temTexto
+        ? "Abrir anotação"
+        : "Abrir anotação (texto simples; some ao recarregar a página com F5)";
+  }
+
+  function posicionarAnotacaoInicial() {
+    const area = document.querySelector("aside").getBoundingClientRect();
+    const topo = Math.round(anotacao.botao.closest(".aside-titulo").getBoundingClientRect().bottom + 6);
+    const painel = anotacao.painel;
+    painel.style.left = `${Math.round(area.left)}px`;
+    painel.style.top = `${topo}px`;
+    painel.style.width = `${Math.max(220, Math.round(area.width))}px`;
+    painel.style.height = `${Math.max(140, Math.round((area.bottom - topo) * 0.6))}px`;
+    anotacao.posicionada = true;
+  }
+
+  // Mantém a barra de título alcançável e o painel dentro da janela.
+  function limitarAnotacaoNaJanela() {
+    const painel = anotacao.painel;
+    if (painel.hidden) return;
+    const largura = Math.min(painel.offsetWidth, window.innerWidth);
+    const altura = Math.min(painel.offsetHeight, window.innerHeight);
+    if (painel.offsetWidth > window.innerWidth) painel.style.width = `${largura}px`;
+    if (painel.offsetHeight > window.innerHeight) painel.style.height = `${altura}px`;
+    const esquerda = Math.min(Math.max(painel.offsetLeft, MARGEM_ANOTACAO - largura), window.innerWidth - MARGEM_ANOTACAO);
+    const topo = Math.min(Math.max(painel.offsetTop, 0), window.innerHeight - MARGEM_ANOTACAO);
+    painel.style.left = `${esquerda}px`;
+    painel.style.top = `${topo}px`;
+  }
+
+  function abrirAnotacao() {
+    anotacao.painel.hidden = false;
+    if (!anotacao.posicionada) posicionarAnotacaoInicial();
+    limitarAnotacaoNaJanela();
+    atualizarBotaoAnotacao();
+    anotacao.texto.focus({ preventScroll: true });
+  }
+
+  function minimizarAnotacao() {
+    anotacao.painel.hidden = true;
+    atualizarBotaoAnotacao();
+  }
+
+  function alternarAnotacao() {
+    if (anotacao.painel.hidden) abrirAnotacao();
+    else minimizarAnotacao();
+  }
+
+  function excluirAnotacao() {
+    if (anotacao.texto.value && !window.confirm("Excluir a anotação? O texto será apagado.")) return;
+    anotacao.texto.value = "";
+    minimizarAnotacao();
+  }
+
+  function moverAnotacao(e) {
+    const arraste = anotacao.arraste;
+    if (!arraste || e.pointerId !== arraste.ponteiro) return;
+    anotacao.painel.style.left = `${arraste.esquerda + e.clientX - arraste.x}px`;
+    anotacao.painel.style.top = `${arraste.topo + e.clientY - arraste.y}px`;
+    limitarAnotacaoNaJanela();
+  }
+
+  function soltarAnotacao(e) {
+    const arraste = anotacao.arraste;
+    if (!arraste || e.pointerId !== arraste.ponteiro) return;
+    anotacao.arraste = null;
+    document.body.classList.remove("movendo-anotacao");
+    if (anotacao.barra.hasPointerCapture(e.pointerId)) anotacao.barra.releasePointerCapture(e.pointerId);
+  }
+
+  anotacao.texto.value = "";
+  anotacao.botao.addEventListener("click", alternarAnotacao);
+  anotacao.btnMinimizar.addEventListener("click", minimizarAnotacao);
+  anotacao.btnExcluir.addEventListener("click", excluirAnotacao);
+  anotacao.texto.addEventListener("input", atualizarBotaoAnotacao);
+  anotacao.barra.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest("button")) return;
+    e.preventDefault();
+    anotacao.arraste = {
+      ponteiro: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      esquerda: anotacao.painel.offsetLeft,
+      topo: anotacao.painel.offsetTop,
+    };
+    anotacao.barra.setPointerCapture(e.pointerId);
+    document.body.classList.add("movendo-anotacao");
+  });
+  anotacao.barra.addEventListener("pointermove", moverAnotacao);
+  anotacao.barra.addEventListener("pointerup", soltarAnotacao);
+  anotacao.barra.addEventListener("pointercancel", soltarAnotacao);
+  window.addEventListener("resize", limitarAnotacaoNaJanela);
+
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (!elementos.modalNuvem.hidden) fecharModalNuvem();

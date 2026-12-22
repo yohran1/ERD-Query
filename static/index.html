@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.css" />
-  <link rel="stylesheet" href="/style.css?v=17" />
+  <link rel="stylesheet" href="/style.css?v=18" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.js"></script>
@@ -46,7 +46,11 @@
     </header>
 
     <aside>
-      <h2>Esquemas</h2>
+      <div class="aside-titulo">
+        <h2>Esquemas</h2>
+        <button type="button" id="btn-anotacao" class="secondary btn-anotacao" aria-expanded="false"
+          aria-controls="painel-anotacao" title="Abrir anotação (texto simples; some ao recarregar a página com F5)">Anotação</button>
+      </div>
       <p id="hint">Marque um ou poucos esquemas e clique em <strong>Montar diagrama</strong>. Evite marcar todos de uma vez.</p>
       <input id="search" type="search" placeholder="Filtrar esquemas…" />
       <div id="schema-list"></div>
@@ -101,6 +105,16 @@
     <button type="button" id="btn-open-detail" title="Abrir painel Detalhe">‹ Detalhe</button>
   </div>
 
+  <section id="painel-anotacao" class="painel-anotacao" role="dialog" aria-labelledby="anotacao-titulo" hidden>
+    <div class="anotacao-barra" title="Arraste para mover; ajuste o tamanho pelo canto inferior direito">
+      <span id="anotacao-titulo">Anotação</span>
+      <button type="button" id="btn-anotacao-minimizar" class="icon-btn" title="Minimizar (o texto continua guardado)">–</button>
+      <button type="button" id="btn-anotacao-excluir" class="icon-btn" title="Excluir a anotação">✕</button>
+    </div>
+    <textarea id="texto-anotacao" spellcheck="false" autocomplete="off"
+      placeholder="Texto simples para consultar enquanto trabalha. Fica só nesta aba: recarregar a página (F5) apaga."></textarea>
+  </section>
+
   <div id="modal-nuvem" class="modal-fundo" hidden>
     <div class="modal-nuvem" role="dialog" aria-modal="true" aria-labelledby="modal-nuvem-titulo">
       <h2 id="modal-nuvem-titulo">Consulta Nuvem: conexão PostgreSQL</h2>
@@ -147,6 +161,6 @@
       </form>
     </div>
   </div>
-  <script src="/app.js?v=17"></script>
+  <script src="/app.js?v=18"></script>
 </body>
 </html>

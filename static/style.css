@@ -203,6 +203,113 @@ aside h2, #detail h2 {
   color: var(--muted);
 }
 
+.aside-titulo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.aside-titulo h2 {
+  margin: 0;
+}
+
+.btn-anotacao {
+  position: relative;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+.btn-anotacao.com-texto::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pk);
+  border: 1px solid var(--panel);
+}
+
+.btn-anotacao[aria-expanded="true"] {
+  background: var(--accent);
+}
+
+/* Anotação: painel flutuante; o tamanho fica no próprio elemento (resize) e a posição em left/top. */
+.painel-anotacao {
+  position: fixed;
+  z-index: 800;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  min-height: 140px;
+  max-width: 100vw;
+  max-height: 100vh;
+  box-sizing: border-box;
+  overflow: hidden;
+  resize: both;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+}
+
+.painel-anotacao[hidden] {
+  display: none;
+}
+
+.anotacao-barra {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #1c2738;
+  border-bottom: 1px solid var(--panel-border);
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+
+.anotacao-barra span {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.anotacao-barra .icon-btn {
+  padding: 0 8px;
+  font-size: 14px;
+}
+
+.painel-anotacao textarea {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 8px 10px 14px;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+body.movendo-anotacao,
+body.movendo-anotacao * {
+  cursor: move !important;
+  user-select: none;
+}
+
 #schema-list {
   display: flex;
   flex-direction: column;

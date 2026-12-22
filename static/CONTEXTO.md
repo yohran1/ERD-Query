@@ -68,6 +68,13 @@ do disco, enviando o resultado, processando) e o `title` mostra o evento. Se o r
 (`tem_limite`), a linha `.total-sem-limite` mostra "Total sem LIMIT: calculando…" e depois o número,
 ou "não calculado" com o botão Contar de novo.
 
+Anotação: `#btn-anotacao` (ao lado do título Esquemas) abre/minimiza `#painel-anotacao`, painel fixo
+(`z-index` 800, abaixo dos menus e modais) com `#texto-anotacao`. Uma anotação só; Excluir
+(`#btn-anotacao-excluir`, com `confirm`) apaga o texto. O texto fica só no textarea, sem storage: Atualizar
+mantém, F5 apaga (o textarea é zerado ao carregar e tem `autocomplete="off"` por causa do Firefox).
+Tamanho por `resize: both`; arraste pela `.anotacao-barra` com Pointer Events; 1ª abertura sobre o
+`<aside>`; `limitarAnotacaoNaJanela` mantém a barra alcançável. `.btn-anotacao.com-texto` = minimizada com texto.
+
 Excel do resultado em blocos ou de LIMIT pequeno que veio direto (`limite_direto`): `/api/export/iniciar` com o SQL; a tela consulta `/api/export/situacao`
 a cada 1 s (texto do botão com as linhas gravadas; clicar de novo cancela) e, pronto, baixa por um
 link `<a download>` para `/api/export/baixar` (o navegador grava direto em disco: Chrome, Edge e
