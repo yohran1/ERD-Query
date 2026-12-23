@@ -68,6 +68,17 @@ do disco, enviando o resultado, processando) e o `title` mostra o evento. Se o r
 (`tem_limite`), a linha `.total-sem-limite` mostra "Total sem LIMIT: calculando…" e depois o número,
 ou "não calculado" com o botão Contar de novo.
 
+Diálogos: **não usar `alert`/`confirm`/`prompt` do navegador.** Use `avisar(mensagem, {titulo})` e
+`confirmar(mensagem, {titulo, textoOk, perigo})` (`Promise`; `confirmar` resolve `true`/`false`), que
+mostram `#modal-dialogo` (`.modal-fundo.modal-dialogo`, `z-index` 1200, acima de tudo). Um por vez, com
+fila; Enter confirma, Esc cancela (ouvinte em captura no `window`, não fecha o modal da nuvem por baixo),
+Tab fica nos botões, clique fora cancela, o foco volta ao elemento anterior. Texto por `textContent`
+(`\n` vira quebra de linha). `perigo` deixa o botão vermelho (`.botao-perigo`).
+
+Formulário da nuvem: `novalidate`; `validarFormNuvem` (antes de Testar e Salvar) marca o 1º campo vazio
+de `CAMPOS_OBRIGATORIOS_NUVEM` ou a porta inválida com `.campo-invalido` e mostra a mensagem em
+`#nuvem-status`, sem o balão nativo.
+
 Anotação: `#btn-anotacao` (ao lado do título Esquemas) abre/minimiza `#painel-anotacao`, painel fixo
 (`z-index` 800, abaixo dos menus e modais) com `#texto-anotacao`. Uma anotação só; Excluir
 (`#btn-anotacao-excluir`, com `confirm`) apaga o texto. O texto fica só no textarea, sem storage: Atualizar

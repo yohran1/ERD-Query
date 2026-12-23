@@ -48,6 +48,8 @@ Só depois disso, abra o código. Se a mudança atravessa pastas (ex.: nova rota
   contagem do total sem LIMIT é sempre só leitura e com teto de 30 s. Leitura com `LIMIT`/`FETCH`
   final de até 50 mil vai pelo caminho direto (`limite_direto`), sem cursor: não forçar `DECLARE`
   nesse caso (o plano do cursor não usa paralelismo e fica lento em tabela enorme).
+- **Diálogos**: nada de `alert`/`confirm`/`prompt` nem balão de validação nativo; usar `avisar`/
+  `confirmar` (`#modal-dialogo`) e mensagens na própria tela, para ficar igual em Chrome, Firefox e Edge.
 - **Espelhamento com o ERD local**: `static/app.js`, `static/style.css`, `backend/erros_pg.py`,
   `backend/export_xlsx.py` e `backend/nuvem.py` são mantidos **idênticos** a uma cópia do ERD local do desenvolvedor
   (`static/index.html` difere só se o título mudar). O trecho de `backend/consulta.py` abaixo da linha

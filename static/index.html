@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.css" />
-  <link rel="stylesheet" href="/style.css?v=18" />
+  <link rel="stylesheet" href="/style.css?v=19" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/hint/show-hint.min.js"></script>
@@ -121,7 +121,7 @@
       <p class="modal-ajuda">Informe os dados do banco externo, clique em <strong>Testar conexão</strong> e depois em
         <strong>Salvar</strong>. Para abrir o banco, use <strong>Abrir banco nuvem</strong> ao lado de Montar diagrama.
         As conexões ficam só nesta máquina (arquivo <code>nuvem.json</code>).</p>
-      <form id="form-nuvem" autocomplete="off">
+      <form id="form-nuvem" autocomplete="off" novalidate>
         <input type="hidden" name="id" />
         <label>Nome da conexão
           <input name="nome" maxlength="80" spellcheck="false" placeholder="ex.: Produção (em branco: banco@host)" />
@@ -161,6 +161,18 @@
       </form>
     </div>
   </div>
-  <script src="/app.js?v=18"></script>
+  <div id="modal-dialogo" class="modal-fundo modal-dialogo" hidden>
+    <div class="modal-nuvem" role="alertdialog" aria-modal="true" aria-labelledby="dialogo-titulo"
+      aria-describedby="dialogo-mensagem">
+      <h2 id="dialogo-titulo"></h2>
+      <p id="dialogo-mensagem" class="dialogo-mensagem"></p>
+      <div class="modal-acoes">
+        <button type="button" id="btn-dialogo-ok">OK</button>
+        <button type="button" id="btn-dialogo-cancelar" class="secondary">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=19"></script>
 </body>
 </html>
