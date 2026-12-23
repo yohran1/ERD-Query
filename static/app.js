@@ -62,6 +62,99 @@
   let ultimosDados = null;
   let grafo = null;
 
+  // Diálogos do projeto no lugar de alert/confirm do navegador (iguais em Chrome, Firefox e Edge).
+  // Um por vez; pedidos que chegam com outro aberto esperam na fila.
+  const dialogo = {
+    fundo: document.getElementById("modal-dialogo"),
+    titulo: document.getElementById("dialogo-titulo"),
+    mensagem: document.getElementById("dialogo-mensagem"),
+    btnOk: document.getElementById("btn-dialogo-ok"),
+    btnCancelar: document.getElementById("btn-dialogo-cancelar"),
+    fila: [],
+    atual: null,
+    focoAnterior: null,
+  };
+
+  function abrirDialogo(pedido) {
+    return new Promise((resolver) => {
+      dialogo.fila.push({ ...pedido, resolver });
+      if (!dialogo.atual) mostrarProximoDialogo();
+    });
+  }
+
+  function mostrarProximoDialogo() {
+    const pedido = dialogo.fila.shift();
+    dialogo.atual = pedido || null;
+    if (!pedido) {
+      dialogo.fundo.hidden = true;
+      const foco = dialogo.focoAnterior;
+      dialogo.focoAnterior = null;
+      if (foco && foco.isConnected && typeof foco.focus === "function") foco.focus({ preventScroll: true });
+      return;
+    }
+    if (dialogo.fundo.hidden) dialogo.focoAnterior = document.activeElement;
+    dialogo.titulo.textContent = pedido.titulo;
+    dialogo.mensagem.textContent = pedido.mensagem;
+    dialogo.btnOk.textContent = pedido.textoOk;
+    dialogo.btnOk.classList.toggle("botao-perigo", Boolean(pedido.perigo));
+    dialogo.btnCancelar.hidden = !pedido.confirmacao;
+    dialogo.fundo.hidden = false;
+    dialogo.btnOk.focus({ preventScroll: true });
+  }
+
+  function responderDialogo(confirmado) {
+    const pedido = dialogo.atual;
+    if (!pedido) return;
+    pedido.resolver(pedido.confirmacao ? confirmado : undefined);
+    mostrarProximoDialogo();
+  }
+
+  function confirmar(mensagem, opcoes = {}) {
+    return abrirDialogo({
+      mensagem: String(mensagem),
+      titulo: opcoes.titulo || "Confirmar",
+      textoOk: opcoes.textoOk || "OK",
+      perigo: opcoes.perigo,
+      confirmacao: true,
+    });
+  }
+
+  function avisar(mensagem, opcoes = {}) {
+    return abrirDialogo({
+      mensagem: String(mensagem),
+      titulo: opcoes.titulo || "Aviso",
+      textoOk: "OK",
+      confirmacao: false,
+    });
+  }
+
+  dialogo.btnOk.addEventListener("click", () => responderDialogo(true));
+  dialogo.btnCancelar.addEventListener("click", () => responderDialogo(false));
+  dialogo.fundo.addEventListener("click", (e) => {
+    if (e.target === dialogo.fundo) responderDialogo(false);
+  });
+  // Em captura: Esc/Enter do diálogo não chegam ao modal da nuvem, ao editor nem aos atalhos da página.
+  window.addEventListener("keydown", (e) => {
+    if (!dialogo.atual) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      responderDialogo(false);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (document.activeElement === dialogo.btnCancelar) responderDialogo(false);
+      else responderDialogo(true);
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      e.stopPropagation();
+      const botoes = [dialogo.btnOk, dialogo.btnCancelar].filter((b) => !b.hidden);
+      const indice = botoes.indexOf(document.activeElement);
+      const proximo = e.shiftKey ? indice - 1 + botoes.length : indice + 1;
+      botoes[proximo % botoes.length].focus();
+    }
+  }, true);
+
   function definirSobreposicao(qual, mensagem) {
     elementos.vazio.classList.toggle("visible", qual === "empty");
     elementos.carregando.classList.toggle("visible", qual === "loading");
@@ -231,9 +324,9 @@
     try {
       const detalhe = await obterDetalheTabela(`${esquema}.${nome}`);
       if (detalhe) mostrarDetalhe(detalhe.tabela, detalhe.relacoes);
-      else alert("Tabela não encontrada no banco conectado.");
+      else avisar("Tabela não encontrada no banco conectado.");
     } catch (erro) {
-      alert(`Erro ao buscar detalhes da tabela: ${erro.message || erro}`);
+      avisar(`Erro ao buscar detalhes da tabela: ${erro.message || erro}`);
     }
   }
 
@@ -1588,7 +1681,7 @@
       elementos.btnCsv.textContent = "Copiado!";
       setTimeout(() => { elementos.btnCsv.textContent = "Copiar CSV"; }, 1500);
     } catch (erro) {
-      alert("Não foi possível copiar: " + erro);
+      avisar("Não foi possível copiar: " + erro);
     }
   });
 
@@ -1634,7 +1727,7 @@
       // O Firefox perde o download se a URL for liberada na hora.
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (erro) {
-      alert("Erro ao exportar Excel: " + (erro.message || erro));
+      avisar("Erro ao exportar Excel: " + (erro.message || erro));
     } finally {
       restaurarBotaoExcel();
     }
@@ -1673,17 +1766,22 @@
           : `Gerando Excel… ${formatarNumero(situacao.linhas)} linhas (cancelar)`;
       }
     } catch (erro) {
-      if (!atual.cancelada) alert("Erro ao exportar Excel: " + (erro.message || erro));
+      if (!atual.cancelada) avisar("Erro ao exportar Excel: " + (erro.message || erro));
     } finally {
       if (exportacaoAtual === atual) exportacaoAtual = null;
       if (!exportacaoAtual) restaurarBotaoExcel();
     }
   }
 
-  function cancelarExportacao() {
+  async function cancelarExportacao() {
     const atual = exportacaoAtual;
     if (!atual || atual.baixando) return;
-    if (!confirm("Cancelar a geração do Excel?")) return;
+    const confirmado = await confirmar("Cancelar a geração do Excel?", {
+      titulo: "Exportar Excel",
+      textoOk: "Cancelar geração",
+    });
+    // Enquanto o diálogo estava aberto a exportação pode ter terminado ou começado a baixar.
+    if (!confirmado || exportacaoAtual !== atual || atual.baixando) return;
     atual.cancelada = true;
     if (atual.token) enviarJson("/api/export/cancelar", { token: atual.token }).catch(() => {});
     exportacaoAtual = null;
@@ -1824,12 +1922,13 @@
     const selecao = esquemasSelecionados();
     if (!selecao.length) {
       definirSobreposicao("empty");
-      alert("Marque pelo menos um esquema.");
+      avisar("Marque pelo menos um esquema.");
       return;
     }
     if (selecao.length > 8) {
-      const confirmado = confirm(
-        `Você marcou ${selecao.length} esquemas. O diagrama pode ficar pesado. Continuar?`
+      const confirmado = await confirmar(
+        `Você marcou ${selecao.length} esquemas. O diagrama pode ficar pesado. Continuar?`,
+        { titulo: "Montar diagrama", textoOk: "Continuar" }
       );
       if (!confirmado) return;
     }
@@ -1995,10 +2094,10 @@
         return;
       }
     } catch (err) {
-      alert(`Erro ao buscar detalhes da tabela: ${err.message}`);
+      avisar(`Erro ao buscar detalhes da tabela: ${err.message}`);
       return;
     }
-    alert(abaSqlAtiva ? "Tabela não encontrada no banco conectado." : "Tabela não encontrada no diagrama atual.");
+    avisar(abaSqlAtiva ? "Tabela não encontrada no banco conectado." : "Tabela não encontrada no diagrama atual.");
   }
 
   // {esquema, nome, tipo} do catálogo para "esquema.nome" (sem diferenciar maiúsculas).
@@ -2317,7 +2416,7 @@
       ? `Abrir o banco na nuvem "${conexao.nome}" (${conexao.banco}@${conexao.host})?\n\n` +
         "A tela do banco atual será fechada. Clique em Cancelar para continuar onde está."
       : "Voltar ao banco local?\n\nA tela do banco na nuvem será fechada.";
-    if (!confirm(pergunta)) return;
+    if (!(await confirmar(pergunta, { titulo: "Abrir banco", textoOk: "Abrir" }))) return;
     fecharPainelConexoes();
     const botao = elementos.btnAbrirNuvem;
     botao.disabled = true;
@@ -2327,7 +2426,7 @@
       aplicarStatusNuvem(resposta.data);
       await trocarDeBanco();
     } catch (erro) {
-      alert(`Não foi possível trocar de banco:\n${erro.message || erro}`);
+      avisar(`Não foi possível trocar de banco:\n${erro.message || erro}`);
       await carregarStatusNuvem();
     } finally {
       botao.disabled = false;
@@ -2336,14 +2435,16 @@
   }
 
   async function excluirConexao(conexao) {
-    if (!confirm(`Excluir a conexão "${conexao.nome}" (${conexao.banco}@${conexao.host})?\n\nA senha salva também será apagada.`)) {
-      return;
-    }
+    const confirmado = await confirmar(
+      `Excluir a conexão "${conexao.nome}" (${conexao.banco}@${conexao.host})?\n\nA senha salva também será apagada.`,
+      { titulo: "Excluir conexão", textoOk: "Excluir", perigo: true }
+    );
+    if (!confirmado) return;
     try {
       const resposta = await enviarJson("/api/nuvem/excluir", { id: conexao.id });
       aplicarStatusNuvem(resposta.data);
     } catch (erro) {
-      alert(String(erro.message || erro));
+      avisar(String(erro.message || erro));
     }
   }
 
@@ -2372,6 +2473,7 @@
       ? `Consulta Nuvem: editar "${conexao.nome}"`
       : "Consulta Nuvem: nova conexão PostgreSQL";
     mostrarSituacaoNuvem("", "");
+    limparValidacaoNuvem();
     travarModalNuvem(false);
     elementos.modalNuvem.hidden = false;
     (conexao ? campos.nome : campos.host).focus();
@@ -2401,7 +2503,35 @@
     elementos.btnNuvemSalvar.disabled = travar;
   }
 
+  // Validação na própria tela (o form tem novalidate): sem o balão nativo do navegador.
+  const CAMPOS_OBRIGATORIOS_NUVEM = [["host", "Host"], ["banco", "Banco"], ["usuario", "Usuário"]];
+
+  function limparValidacaoNuvem() {
+    elementos.formNuvem.querySelectorAll(".campo-invalido").forEach((campo) => campo.classList.remove("campo-invalido"));
+  }
+
+  function marcarCampoInvalido(campo, mensagem) {
+    campo.classList.add("campo-invalido");
+    mostrarSituacaoNuvem(mensagem, "erro");
+    campo.focus();
+    return false;
+  }
+
+  function validarFormNuvem() {
+    limparValidacaoNuvem();
+    const campos = elementos.formNuvem.elements;
+    for (const [nome, rotulo] of CAMPOS_OBRIGATORIOS_NUVEM) {
+      if (!campos[nome].value.trim()) return marcarCampoInvalido(campos[nome], `Preencha o campo ${rotulo}.`);
+    }
+    const porta = campos.porta.value.trim();
+    if (campos.porta.validity.badInput || (porta && !/^\d+$/.test(porta)) || (porta && (+porta < 1 || +porta > 65535))) {
+      return marcarCampoInvalido(campos.porta, "Porta deve ser um número entre 1 e 65535.");
+    }
+    return true;
+  }
+
   async function testarNuvem() {
+    if (!validarFormNuvem()) return;
     travarModalNuvem(true);
     mostrarSituacaoNuvem("Testando conexão…", "");
     try {
@@ -2416,6 +2546,7 @@
 
   async function salvarNuvem(evento) {
     evento.preventDefault();
+    if (!validarFormNuvem()) return;
     travarModalNuvem(true);
     mostrarSituacaoNuvem("Testando e salvando…", "");
     try {
@@ -2467,7 +2598,11 @@
       const onde = conexaoAtual === "nuvem"
         ? `banco REAL na nuvem (${bancoAtual})`
         : `banco ${bancoAtual}`;
-      if (!confirm(`Permitir alterações no ${onde}?\n\nUPDATE/DELETE/INSERT/DDL serão efetivados na hora.`)) return;
+      const confirmado = await confirmar(
+        `Permitir alterações no ${onde}?\n\nUPDATE/DELETE/INSERT/DDL serão efetivados na hora.`,
+        { titulo: "Ativar escrita", textoOk: "Permitir alterações", perigo: true }
+      );
+      if (!confirmado) return;
     }
     elementos.btnEscrita.disabled = true;
     try {
@@ -2475,7 +2610,7 @@
       invalidarSessaoGrade("O modo de escrita mudou");
       aplicarStatusNuvem(resposta.data);
     } catch (erro) {
-      alert(String(erro.message || erro));
+      avisar(String(erro.message || erro));
       await carregarStatusNuvem();
     }
   }
@@ -2497,6 +2632,9 @@
   elementos.btnNuvemTestar.addEventListener("click", testarNuvem);
   elementos.btnNuvemCancelar.addEventListener("click", fecharModalNuvem);
   elementos.formNuvem.addEventListener("submit", salvarNuvem);
+  elementos.formNuvem.addEventListener("input", (e) => {
+    if (e.target.classList && e.target.classList.contains("campo-invalido")) e.target.classList.remove("campo-invalido");
+  });
   elementos.modalNuvem.addEventListener("mousedown", (e) => {
     if (e.target === elementos.modalNuvem) fecharModalNuvem();
   });
@@ -2569,8 +2707,15 @@
     else minimizarAnotacao();
   }
 
-  function excluirAnotacao() {
-    if (anotacao.texto.value && !window.confirm("Excluir a anotação? O texto será apagado.")) return;
+  async function excluirAnotacao() {
+    if (anotacao.texto.value) {
+      const confirmado = await confirmar("Excluir a anotação? O texto será apagado.", {
+        titulo: "Excluir anotação",
+        textoOk: "Excluir",
+        perigo: true,
+      });
+      if (!confirmado) return;
+    }
     anotacao.texto.value = "";
     minimizarAnotacao();
   }

@@ -851,6 +851,33 @@ header .tab.active {
 .nuvem-status.ok { color: #86efac; }
 .nuvem-status.erro { color: #fca5a5; }
 
+#form-nuvem input.campo-invalido,
+#form-nuvem input.campo-invalido:focus {
+  border-color: var(--danger);
+}
+
+/* Diálogo do projeto no lugar de alert/confirm do navegador; acima dos modais, faixas e da anotação. */
+.modal-dialogo {
+  z-index: 1200;
+}
+
+.modal-dialogo .modal-nuvem {
+  width: min(420px, calc(100vw - 32px));
+}
+
+.dialogo-mensagem {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+button.botao-perigo {
+  background: var(--danger);
+}
+
 .modal-acoes {
   display: flex;
   gap: 8px;
